@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "469516975263",
+    "project_id": "taxapp-49dd5",
+    "storage_bucket": "taxapp-49dd5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:469516975263:android:5499ff4e00fe47e8ac36aa",
+        "android_client_info": {
+          "package_name": "com.example.tax_application"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNTL-D90FuaTj5pGYvhgcZq-QiHwO-UR0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
