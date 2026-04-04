@@ -1,16 +1,70 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:google_generative_ai/google_generative_ai.dart';
+
 import 'tax_knowledge_base.dart';
 
 class TaxRagService {
-  /// Very lightweight "retrieval" based on keyword/token overlap and frequency.
+  static const String _embeddingModel = 'text-embedding-004';
+  static const double _semanticWeight = 0.65;
+  static const double _lexicalWeight = 0.35;
+  static const int _maxContextChars = 2600;
+  static const int _maxChunksPerSource = 2;
+  static const int _maxCitations = 6;
+
+  final Map<String, List<double>> _embeddingCache = {};
+  String _kbSignature = '';
+  GenerativeModel? _embeddingClient;
+
+  /// Hybrid retrieval: lexical pre-filter + semantic embedding rerank.
   Future<List<TaxChunk>> retrieve(String query, {int topK = 6}) async {
     final q = _normalize(query);
     if (q.isEmpty) return const [];
 
-    final qTokens = _tokenize(q);
+    final allChunks = TaxKnowledgeBase.chunks;
+    if (allChunks.isEmpty) return const [];
+
+    _syncCacheWithKnowledgeBase(allChunks);
+
+    // 1) Fast lexical ranking to narrow the candidate pool.
+    final lexicalRanked = _lexicalRank(q, allChunks);
+    if (lexicalRanked.isEmpty) return const [];
+
+    final candidateCount = math.min(
+      lexicalRanked.length,
+      math.max(topK * 4, 12),
+    );
+    final candidates = lexicalRanked
+        .take(candidateCount)
+        .toList(growable: false);
+
+    // 2) Semantic rerank with embeddings (falls back if API key/network is unavailable).
+    final semanticRanked = await _semanticRerank(q, candidates);
+    if (semanticRanked.isNotEmpty) {
+      return semanticRanked
+          .take(topK)
+          .map((e) => e.chunk)
+          .toList(growable: false);
+    }
+
+    // 3) Robust lexical fallback.
+    return lexicalRanked
+        .where((e) => e.score > 10.0)
+        .take(topK)
+        .map((e) => e.chunk)
+        .toList(growable: false);
+  }
+
+  List<({TaxChunk chunk, double score})> _lexicalRank(
+    String normalizedQuery,
+    List<TaxChunk> allChunks,
+  ) {
+    final qTokens = _tokenize(normalizedQuery);
     final scored = <({TaxChunk chunk, double score})>[];
 
-    // Calculate document frequency for "IDF" like weight (simplified)
-    final allChunks = TaxKnowledgeBase.chunks;
+    // Calculate document frequency for IDF-like weighting.
     final Map<String, int> docFreq = {};
     for (final token in qTokens) {
       int count = 0;
@@ -25,29 +79,31 @@ class TaxRagService {
 
     for (final chunk in allChunks) {
       double score = 0;
+      final chunkText = _normalize('${chunk.title} ${chunk.content}');
+      final chunkTokens = _tokenize(chunkText);
+      final chunkLength = math.max(chunkTokens.length, 1);
+      final matchedTokens = <String>{};
 
-      // 1. Keyword hit scoring (High priority)
+      // 1) Strong keyword boosts.
       for (final kw in chunk.keywords) {
         final nkw = _normalize(kw);
         if (nkw.isEmpty) continue;
-        if (q.contains(nkw)) score += 15.0; // Boosted keywords
+        if (normalizedQuery.contains(nkw)) score += 15.0;
       }
 
-      // 2. Token overlap with weighting
-      final chunkText = _normalize('${chunk.title} ${chunk.content}');
+      // 2) Token overlap with length-normalized TF-IDF style weighting.
       for (final t in qTokens) {
         if (t.length < 3) continue;
 
-        // Simplified TF-IDF:
-        // Term frequency (how many times it appears in this chunk)
         final tf = _countOccurrences(chunkText, t);
-        // Inverse document frequency (rare words are worth more)
         final df = docFreq[t] ?? 1;
         final idf = 1.0 / (df + 1);
 
-        double tokenScore = tf * idf * 5.0;
+        if (tf > 0) matchedTokens.add(t);
 
-        // Title bonus
+        double tokenScore = (tf / math.sqrt(chunkLength)) * idf * 8.0;
+
+        // Title matches are highly relevant.
         if (_normalize(chunk.title).contains(t)) {
           tokenScore *= 2.5;
         }
@@ -55,20 +111,139 @@ class TaxRagService {
         score += tokenScore;
       }
 
+      if (matchedTokens.isNotEmpty) {
+        final coverage =
+            matchedTokens.length /
+            math.max(qTokens.where((t) => t.length >= 3).length, 1);
+        score += coverage * 5.0;
+      }
+
+      if (_normalize(chunk.title).contains(normalizedQuery)) {
+        score += 20.0;
+      }
+
       scored.add((chunk: chunk, score: score));
     }
 
     scored.sort((a, b) => b.score.compareTo(a.score));
+    return scored;
+  }
 
-    // 3. Strict filtering: If no chunk has a decent score, return an empty list
-    // This prevents generic "fallback" answers when the query doesn't match anything.
-    final filtered = scored
-        .where((e) => e.score > 10.0)
-        .take(topK)
-        .map((e) => e.chunk)
-        .toList();
+  Future<List<({TaxChunk chunk, double score})>> _semanticRerank(
+    String normalizedQuery,
+    List<({TaxChunk chunk, double score})> candidates,
+  ) async {
+    final queryEmbedding = await _embedText(normalizedQuery);
+    if (queryEmbedding == null || queryEmbedding.isEmpty) {
+      return const [];
+    }
 
-    return filtered;
+    final maxLexicalScore = candidates.fold<double>(
+      1.0,
+      (maxSoFar, item) => item.score > maxSoFar ? item.score : maxSoFar,
+    );
+
+    final reranked = <({TaxChunk chunk, double score})>[];
+    for (final candidate in candidates) {
+      final chunkEmbedding = await _getChunkEmbedding(candidate.chunk);
+      if (chunkEmbedding == null || chunkEmbedding.isEmpty) continue;
+
+      final cosine = _cosineSimilarity(queryEmbedding, chunkEmbedding);
+      final semanticScore = (cosine + 1.0) / 2.0; // normalize [-1,1] -> [0,1]
+      final lexicalScore = (candidate.score / maxLexicalScore).clamp(0.0, 1.0);
+
+      final blended =
+          (_semanticWeight * semanticScore) + (_lexicalWeight * lexicalScore);
+      reranked.add((chunk: candidate.chunk, score: blended));
+    }
+
+    reranked.sort((a, b) => b.score.compareTo(a.score));
+
+    return _diversifyRankedChunks(
+      reranked.where((e) => e.score > 0.2).toList(growable: false),
+      maxPerSource: _maxChunksPerSource,
+      maxResults: candidates.length,
+    );
+  }
+
+  void _syncCacheWithKnowledgeBase(List<TaxChunk> chunks) {
+    final signature = chunks.map((c) => c.id).join('|');
+    if (signature == _kbSignature) return;
+    _kbSignature = signature;
+    _embeddingCache.clear();
+  }
+
+  Future<List<double>?> _getChunkEmbedding(TaxChunk chunk) async {
+    final cached = _embeddingCache[chunk.id];
+    if (cached != null) return cached;
+
+    final text = '${chunk.title}\n${chunk.content}';
+    final embedding = await _embedText(text);
+    if (embedding != null && embedding.isNotEmpty) {
+      _embeddingCache[chunk.id] = embedding;
+    }
+    return embedding;
+  }
+
+  Future<List<double>?> _embedText(String text) async {
+    try {
+      final key = dotenv.env['GEMINI_API_KEY'] ?? '';
+      if (key.isEmpty) return null;
+
+      _embeddingClient ??= GenerativeModel(model: _embeddingModel, apiKey: key);
+
+      final clipped = text.length > 6000 ? text.substring(0, 6000) : text;
+      final response = await _embeddingClient!.embedContent(
+        Content.text(clipped),
+      );
+      return response.embedding.values;
+    } catch (e) {
+      debugPrint('Embedding error: $e');
+      return null;
+    }
+  }
+
+  double _cosineSimilarity(List<double> a, List<double> b) {
+    if (a.isEmpty || b.isEmpty) return 0.0;
+    final len = math.min(a.length, b.length);
+
+    double dot = 0;
+    double normA = 0;
+    double normB = 0;
+    for (int i = 0; i < len; i++) {
+      dot += a[i] * b[i];
+      normA += a[i] * a[i];
+      normB += b[i] * b[i];
+    }
+
+    if (normA == 0 || normB == 0) return 0.0;
+    return dot / (math.sqrt(normA) * math.sqrt(normB));
+  }
+
+  String buildSourceCitationNote(
+    List<TaxChunk> chunks, {
+    int maxSources = _maxCitations,
+  }) {
+    final unique = _diversifyChunks(
+      chunks,
+      maxPerSource: 1,
+      maxResults: maxSources,
+    );
+
+    if (unique.isEmpty) return '';
+
+    final buffer = StringBuffer();
+    buffer.writeln('**Sources:**');
+    for (int i = 0; i < unique.length; i++) {
+      final c = unique[i];
+      buffer.writeln('${i + 1}. ${c.title} [${c.id}]');
+    }
+    return buffer.toString().trim();
+  }
+
+  String buildPdfCitationNote(List<TaxChunk> chunks, {int maxSources = 3}) {
+    final pdfChunks = chunks.where(_isPdfChunk).toList(growable: false);
+    return buildSourceCitationNote(pdfChunks, maxSources: maxSources);
   }
 
   int _countOccurrences(String text, String token) {
@@ -83,12 +258,21 @@ class TaxRagService {
 
   String buildContext(List<TaxChunk> chunks) {
     if (chunks.isEmpty) return '';
+    final selected = _diversifyChunks(chunks, maxPerSource: 1, maxResults: 8);
+
     final buffer = StringBuffer();
     buffer.writeln(
-      'Use the following notes to answer the user. If a note is not enough, say what you need:\n',
+      'Use the retrieved notes below to answer the user. Prefer the most specific source. Cite source titles or ids when relevant. If the notes do not contain the answer, say what is missing instead of guessing:\n',
     );
-    for (final c in chunks) {
-      buffer.writeln('=== ${c.title} ===');
+    var usedChars = 0;
+    for (final c in selected) {
+      final entry = '=== ${c.title} [${c.id}] ===\n${c.content}\n\n';
+      if (usedChars > 0 && usedChars + entry.length > _maxContextChars) {
+        buffer.writeln('...[context truncated]');
+        break;
+      }
+      usedChars += entry.length;
+      buffer.writeln('=== ${c.title} [${c.id}] ===');
       buffer.writeln(c.content);
       buffer.writeln();
     }
@@ -121,10 +305,8 @@ class TaxRagService {
         q.contains('80c');
 
     final results = <String>[];
-    final sources = <String>{};
 
     for (final chunk in chunks.take(3)) {
-      sources.add(chunk.title);
       final sentences = chunk.content.split(RegExp(r'(?<=[.!?])\s+'));
       String? bestMatch;
       double maxScore = -1;
@@ -160,10 +342,18 @@ class TaxRagService {
       }
 
       if (bestMatch != null && maxScore > 0) {
-        results.add('- **${chunk.title}**: $bestMatch');
+        results.add(bestMatch);
       } else {
-        results.add('- **${chunk.title}**: ${_shorten(chunk.content)}');
+        results.add(_shorten(chunk.content));
       }
+    }
+
+    final uniqueResults = <String>[];
+    final seen = <String>{};
+    for (final result in results) {
+      final normalized = _normalize(result);
+      if (normalized.isEmpty || !seen.add(normalized)) continue;
+      uniqueResults.add(result);
     }
 
     final buffer = StringBuffer();
@@ -175,7 +365,7 @@ class TaxRagService {
       buffer.writeln('💡 **Here\'s what I found:**');
 
     buffer.writeln();
-    buffer.writeln(results.join('\n\n'));
+    buffer.writeln(uniqueResults.join(' '));
 
     if (q.contains('gst') || q.contains('cgst') || q.contains('sgst')) {
       buffer.writeln('\n\n---');
@@ -189,12 +379,69 @@ class TaxRagService {
       );
     }
 
-    buffer.writeln('\n\n📚 **Sources:** ${sources.join(", ")}');
-
     return buffer.toString().trim();
   }
 
   String _normalize(String s) => s.toLowerCase().trim();
+
+  bool _isPdfChunk(TaxChunk chunk) => chunk.id.startsWith('pdf_');
+
+  String _sourceKey(TaxChunk chunk) {
+    final title = chunk.title.toLowerCase().trim();
+    final partIndex = title.lastIndexOf(' (part ');
+    if (partIndex > 0) {
+      return title.substring(0, partIndex).trim();
+    }
+    return chunk.id.startsWith('pdf_')
+        ? chunk.id.split('_').take(2).join('_')
+        : chunk.id;
+  }
+
+  List<({TaxChunk chunk, double score})> _diversifyRankedChunks(
+    List<({TaxChunk chunk, double score})> ranked, {
+    required int maxPerSource,
+    required int maxResults,
+  }) {
+    if (ranked.isEmpty) return const [];
+
+    final perSourceCounts = <String, int>{};
+    final selected = <({TaxChunk chunk, double score})>[];
+
+    for (final item in ranked) {
+      final sourceKey = _sourceKey(item.chunk);
+      final count = perSourceCounts[sourceKey] ?? 0;
+      if (count >= maxPerSource) continue;
+
+      perSourceCounts[sourceKey] = count + 1;
+      selected.add(item);
+      if (selected.length >= maxResults) break;
+    }
+
+    return selected;
+  }
+
+  List<TaxChunk> _diversifyChunks(
+    List<TaxChunk> chunks, {
+    required int maxPerSource,
+    required int maxResults,
+  }) {
+    if (chunks.isEmpty) return const [];
+
+    final perSourceCounts = <String, int>{};
+    final selected = <TaxChunk>[];
+
+    for (final chunk in chunks) {
+      final sourceKey = _sourceKey(chunk);
+      final count = perSourceCounts[sourceKey] ?? 0;
+      if (count >= maxPerSource) continue;
+
+      perSourceCounts[sourceKey] = count + 1;
+      selected.add(chunk);
+      if (selected.length >= maxResults) break;
+    }
+
+    return selected;
+  }
 
   List<String> _tokenize(String s) {
     final norm = _normalize(s);

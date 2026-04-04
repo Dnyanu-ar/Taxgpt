@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import 'auth_service.dart';
 import 'main.dart';
+import 'tax_knowledge_base.dart';
 
 class UserAuthScreen extends StatefulWidget {
   const UserAuthScreen({super.key});
@@ -16,13 +19,14 @@ class _UserAuthScreenState extends State<UserAuthScreen>
 
   // Login controllers
   final _loginEmailCtrl = TextEditingController();
-  final _loginPasswordCtrl = TextEditingController();
+  final _loginPinCtrl = TextEditingController();
 
   // Signup controllers
   final _signupNameCtrl = TextEditingController();
   final _signupEmailCtrl = TextEditingController();
-  final _signupPasswordCtrl = TextEditingController();
-  final _signupConfirmCtrl = TextEditingController();
+  final _signupPhoneCtrl = TextEditingController();
+  final _signupPinCtrl = TextEditingController();
+  final _signupConfirmPinCtrl = TextEditingController();
 
   bool _loginLoading = false;
   bool _signupLoading = false;
@@ -40,17 +44,18 @@ class _UserAuthScreenState extends State<UserAuthScreen>
   void dispose() {
     _tabController.dispose();
     _loginEmailCtrl.dispose();
-    _loginPasswordCtrl.dispose();
+    _loginPinCtrl.dispose();
     _signupNameCtrl.dispose();
     _signupEmailCtrl.dispose();
-    _signupPasswordCtrl.dispose();
-    _signupConfirmCtrl.dispose();
+    _signupPhoneCtrl.dispose();
+    _signupPinCtrl.dispose();
+    _signupConfirmPinCtrl.dispose();
     super.dispose();
   }
 
   // ── Login ─────────────────────────────────────────────────────────────────
   Future<void> _handleLogin() async {
-    if (_loginEmailCtrl.text.isEmpty || _loginPasswordCtrl.text.isEmpty) {
+    if (_loginEmailCtrl.text.isEmpty || _loginPinCtrl.text.isEmpty) {
       _showError('Please fill in all fields');
       return;
     }
@@ -59,12 +64,14 @@ class _UserAuthScreenState extends State<UserAuthScreen>
 
     final error = await _authService.loginUser(
       email: _loginEmailCtrl.text,
-      password: _loginPasswordCtrl.text,
+      pin: _loginPinCtrl.text,
     );
 
     if (mounted) {
       setState(() => _loginLoading = false);
       if (error == null) {
+        await TaxKnowledgeBase.init();
+        if (!mounted) return;
         // Success — go to main app
         Navigator.pushReplacement(
           context,
@@ -80,19 +87,25 @@ class _UserAuthScreenState extends State<UserAuthScreen>
   Future<void> _handleSignup() async {
     if (_signupNameCtrl.text.isEmpty ||
         _signupEmailCtrl.text.isEmpty ||
-        _signupPasswordCtrl.text.isEmpty ||
-        _signupConfirmCtrl.text.isEmpty) {
+        _signupPhoneCtrl.text.isEmpty ||
+        _signupPinCtrl.text.isEmpty ||
+        _signupConfirmPinCtrl.text.isEmpty) {
       _showError('Please fill in all fields');
       return;
     }
 
-    if (_signupPasswordCtrl.text != _signupConfirmCtrl.text) {
-      _showError('Passwords do not match');
+    if (_signupPinCtrl.text != _signupConfirmPinCtrl.text) {
+      _showError('PINs do not match');
       return;
     }
 
-    if (_signupPasswordCtrl.text.length < 6) {
-      _showError('Password must be at least 6 characters');
+    if (!RegExp(r'^\d{6}$').hasMatch(_signupPinCtrl.text.trim())) {
+      _showError('PIN must be exactly 6 digits');
+      return;
+    }
+
+    if (!RegExp(r'^\d{10}$').hasMatch(_signupPhoneCtrl.text.trim())) {
+      _showError('Enter a valid 10-digit mobile number');
       return;
     }
 
@@ -100,19 +113,31 @@ class _UserAuthScreenState extends State<UserAuthScreen>
 
     final error = await _authService.signupUser(
       email: _signupEmailCtrl.text,
-      password: _signupPasswordCtrl.text,
+      pin: _signupPinCtrl.text,
     );
 
     if (mounted) {
       setState(() => _signupLoading = false);
       if (error == null) {
-        // Save name to profile
-        await ProfileRepository.update({'fullName': _signupNameCtrl.text.trim()});
-        // Success — go to main app
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const MainNavigation()),
-        );
+        try {
+          await ProfileRepository.save(
+            UserProfile(
+              fullName: _signupNameCtrl.text.trim(),
+              email: _signupEmailCtrl.text.trim().toLowerCase(),
+              phone: _signupPhoneCtrl.text.trim(),
+            ),
+          );
+          await TaxKnowledgeBase.init();
+          if (!mounted) return;
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const MainNavigation()),
+          );
+        } catch (saveError) {
+          await _authService.logout();
+          if (!mounted) return;
+          _showError('Account created, but profile save failed: $saveError');
+        }
       } else {
         _showError(error);
       }
@@ -157,13 +182,17 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      width: 56, height: 56,
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
                         color: Colors.white.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: const Icon(Icons.account_balance_rounded,
-                          color: Colors.white, size: 28),
+                      child: const Icon(
+                        Icons.account_balance_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
                     ),
                     const SizedBox(height: 20),
                     const Text(
@@ -220,10 +249,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                _buildLoginTab(),
-                _buildSignupTab(),
-              ],
+              children: [_buildLoginTab(), _buildSignupTab()],
             ),
           ),
         ],
@@ -239,15 +265,19 @@ class _UserAuthScreenState extends State<UserAuthScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 8),
-          const Text('Welcome back! 👋',
-              style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary)),
+          const Text(
+            'Welcome back! 👋',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
           const SizedBox(height: 4),
-          const Text('Login to access your tax dashboard',
-              style:
-                  TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          const Text(
+            'Login to access your tax dashboard',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 28),
 
           _authField(
@@ -258,10 +288,12 @@ class _UserAuthScreenState extends State<UserAuthScreen>
           ),
           const SizedBox(height: 16),
           _authField(
-            controller: _loginPasswordCtrl,
-            label: 'Password',
+            controller: _loginPinCtrl,
+            label: 'PIN (6 digits)',
             icon: Icons.lock_outline_rounded,
             obscure: _obscureLogin,
+            inputType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onToggleObscure: () =>
                 setState(() => _obscureLogin = !_obscureLogin),
           ),
@@ -276,7 +308,8 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                 backgroundColor: AppColors.navy,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 elevation: 0,
               ),
               child: _loginLoading
@@ -284,10 +317,17 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : const Text('Login →',
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'Login →',
                       style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w700)),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
           ),
           const SizedBox(height: 16),
@@ -298,13 +338,16 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                 text: const TextSpan(
                   text: "Don't have an account? ",
                   style: TextStyle(
-                      color: AppColors.textSecondary, fontSize: 13),
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
                   children: [
                     TextSpan(
                       text: 'Sign Up',
                       style: TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w700),
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -324,15 +367,19 @@ class _UserAuthScreenState extends State<UserAuthScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 8),
-          const Text('Create Account 🎉',
-              style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary)),
+          const Text(
+            'Create Account 🎉',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
           const SizedBox(height: 4),
-          const Text('Start saving tax smarter today',
-              style:
-                  TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          const Text(
+            'Start saving tax smarter today',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 28),
 
           _authField(
@@ -349,19 +396,30 @@ class _UserAuthScreenState extends State<UserAuthScreen>
           ),
           const SizedBox(height: 16),
           _authField(
-            controller: _signupPasswordCtrl,
-            label: 'Password',
+            controller: _signupPhoneCtrl,
+            label: 'Mobile Number',
+            icon: Icons.phone_outlined,
+            inputType: TextInputType.phone,
+          ),
+          const SizedBox(height: 16),
+          _authField(
+            controller: _signupPinCtrl,
+            label: 'Create PIN (6 digits)',
             icon: Icons.lock_outline_rounded,
             obscure: _obscureSignup,
+            inputType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onToggleObscure: () =>
                 setState(() => _obscureSignup = !_obscureSignup),
           ),
           const SizedBox(height: 16),
           _authField(
-            controller: _signupConfirmCtrl,
-            label: 'Confirm Password',
+            controller: _signupConfirmPinCtrl,
+            label: 'Confirm PIN',
             icon: Icons.lock_outline_rounded,
             obscure: _obscureConfirm,
+            inputType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onToggleObscure: () =>
                 setState(() => _obscureConfirm = !_obscureConfirm),
           ),
@@ -376,7 +434,8 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                 backgroundColor: AppColors.teal,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 elevation: 0,
               ),
               child: _signupLoading
@@ -384,10 +443,17 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : const Text('Create Account →',
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'Create Account →',
                       style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w700)),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
           ),
           const SizedBox(height: 16),
@@ -398,13 +464,16 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                 text: const TextSpan(
                   text: 'Already have an account? ',
                   style: TextStyle(
-                      color: AppColors.textSecondary, fontSize: 13),
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
                   children: [
                     TextSpan(
                       text: 'Login',
                       style: TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w700),
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -422,44 +491,55 @@ class _UserAuthScreenState extends State<UserAuthScreen>
     required String label,
     required IconData icon,
     TextInputType? inputType,
+    List<TextInputFormatter>? inputFormatters,
     bool obscure = false,
     VoidCallback? onToggleObscure,
   }) {
     return TextField(
       controller: controller,
       keyboardType: inputType,
+      inputFormatters: inputFormatters,
       obscureText: obscure,
       style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary),
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textPrimary,
+      ),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle:
-            const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        labelStyle: const TextStyle(
+          color: AppColors.textSecondary,
+          fontSize: 13,
+        ),
         prefixIcon: Icon(icon, color: AppColors.textSecondary, size: 20),
         suffixIcon: onToggleObscure != null
             ? IconButton(
                 icon: Icon(
-                    obscure ? Icons.visibility_off : Icons.visibility,
-                    color: AppColors.textSecondary,
-                    size: 20),
+                  obscure ? Icons.visibility_off : Icons.visibility,
+                  color: AppColors.textSecondary,
+                  size: 20,
+                ),
                 onPressed: onToggleObscure,
               )
             : null,
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.divider)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.divider),
+        ),
         enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.divider)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.divider),
+        ),
         focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.navy, width: 1.5)),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.navy, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
       ),
     );
   }

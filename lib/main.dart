@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -19,6 +20,17 @@ import 'tax_rag_service.dart';
 import 'llm_chat_service.dart';
 import 'chat_history_repository.dart';
 import 'tax_knowledge_base.dart';
+import 'pdf_service.dart';
+import 'pdf_upload_screen.dart';
+
+const List<String> _globalKnowledgePdfPaths = [
+  'assests/Knowlegde/union-budget-2026-27-catapulting-indias-next-growth-leap.pdf',
+  'assests/Knowlegde/TDS & TCS Rate Chart w.e.f 01-04-2026.pdf',
+  'assests/Knowlegde/NEW INCOME TAX ACT  2025 VS OLD INCOME TAX ACT  1961 DIFFERENCES.pdf',
+  'assests/Knowlegde/India Union Budget 2026-27 (KPMG Analysis).pdf',
+  'assests/Knowlegde/EY_Alert_Union_Budget_2026_27_1770017147.pdf',
+];
+const String _globalSeedFlagKey = 'global_knowledge_seeded_v1';
 
 void main() async {
   debugPrint("App starting...");
@@ -30,9 +42,6 @@ void main() async {
   } catch (e) {
     debugPrint("Dotenv load error: $e");
   }
-
-  debugPrint("Initializing TaxKnowledgeBase...");
-  await TaxKnowledgeBase.init();
 
   debugPrint("Initializing Firebase...");
   // ── Ensure Firebase is initialized before any other Firebase calls ─────
@@ -46,6 +55,10 @@ void main() async {
   } catch (e) {
     debugPrint("Firebase init error: $e");
   }
+
+  debugPrint("Initializing TaxKnowledgeBase...");
+  await TaxKnowledgeBase.init();
+  await _seedGlobalKnowledgeIfNeeded();
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -68,6 +81,28 @@ void main() async {
 
   debugPrint("Running App...");
   runApp(const ThemeWrapper());
+}
+
+Future<void> _seedGlobalKnowledgeIfNeeded() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final alreadySeeded = prefs.getBool(_globalSeedFlagKey) ?? false;
+    if (alreadySeeded) return;
+
+    final result = await PdfService().processPdfAssetsFromPaths(
+      _globalKnowledgePdfPaths,
+      scope: TaxChunkScope.global,
+    );
+
+    if (result.chunksCreated > 0) {
+      await prefs.setBool(_globalSeedFlagKey, true);
+      debugPrint(
+        'Global knowledge seeded: ${result.filesProcessed} files, ${result.chunksCreated} chunks.',
+      );
+    }
+  } catch (e) {
+    debugPrint('Global knowledge seed failed: $e');
+  }
 }
 
 class ThemeWrapper extends StatefulWidget {
@@ -96,8 +131,9 @@ class _ThemeWrapperState extends State<ThemeWrapper> {
   void toggleTheme() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _themeMode =
-          _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+      _themeMode = _themeMode == ThemeMode.light
+          ? ThemeMode.dark
+          : ThemeMode.light;
       prefs.setBool('is_dark_theme', _themeMode == ThemeMode.dark);
     });
   }
@@ -111,20 +147,21 @@ class _ThemeWrapperState extends State<ThemeWrapper> {
 // ─── THEME & CONSTANTS ────────────────────────────────────────────────────────
 
 class AppColors {
-  static const navy          = Color(0xFF0A1628);
-  static const navyLight     = Color(0xFF132338);
-  static const gold          = Color(0xFFF5A623);
-  static const goldLight     = Color(0xFFFFD080);
-  static const teal          = Color(0xFF00C9A7);
-  static const surface       = Color(0xFFF4F6FB);
-  static const cardBg        = Color(0xFFFFFFFF);
-  static const textPrimary   = Color(0xFF0A1628);
+  static const navy = Color(0xFF0A1628);
+  static const navyLight = Color(0xFF132338);
+  static const gold = Color(0xFFF5A623);
+  static const goldLight = Color(0xFFFFD080);
+  static const teal = Color(0xFF00C9A7);
+  static const surface = Color(0xFFF4F6FB);
+  static const cardBg = Color(0xFFFFFFFF);
+  static const textPrimary = Color(0xFF0A1628);
   static const textSecondary = Color(0xFF6B7A99);
-  static const divider       = Color(0xFFE8ECF4);
-  static const success       = Color(0xFF22C55E);
-  static const warning       = Color(0xFFF59E0B);
-  static const error         = Color(0xFFEF4444);
-  static const beginner      = Color(0xFF6366F1);
+  static const divider = Color(0xFFE8ECF4);
+  static const success = Color(0xFF22C55E);
+  static const warning = Color(0xFFF59E0B);
+  static const error = Color(0xFFEF4444);
+  static const beginner = Color(0xFF6366F1);
+
   /// Dashboard mockup palette
   static const dashboardNavy = Color(0xFF1A1F2B);
   static const bannerLavender = Color(0xFFE8EAF6);
@@ -164,8 +201,11 @@ class GradientAppBar extends StatelessWidget implements PreferredSizeWidget {
             children: [
               if (Navigator.canPop(context))
                 IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 20),
+                  icon: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                   onPressed: () => Navigator.pop(context),
                 ),
               Expanded(
@@ -173,15 +213,21 @@ class GradientAppBar extends StatelessWidget implements PreferredSizeWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700)),
-                    Text(subtitle,
-                        style: TextStyle(
-                            color: Colors.white.withOpacity(0.7),
-                            fontSize: 11)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.7),
+                        fontSize: 11,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -227,51 +273,83 @@ class UserProfile {
   });
 
   Map<String, dynamic> toJson() => {
-        'fullName': fullName,
-        'email': email,
-        'phone': phone,
-        'pan': pan,
-        'dateOfBirth': dateOfBirth,
-        'aadhaar': aadhaar,
-        'financialYear': financialYear,
-        'profilePhotoPath': profilePhotoPath,
-        'gender': gender,
-        'notificationsEnabled': notificationsEnabled,
-        'itrsFiledCount': itrsFiledCount,
-      };
+    'fullName': fullName,
+    'email': email,
+    'phone': phone,
+    'pan': pan,
+    'dateOfBirth': dateOfBirth,
+    'aadhaar': aadhaar,
+    'financialYear': financialYear,
+    'profilePhotoPath': profilePhotoPath,
+    'gender': gender,
+    'notificationsEnabled': notificationsEnabled,
+    'itrsFiledCount': itrsFiledCount,
+  };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-        fullName: json['fullName'] ?? '',
-        email: json['email'] ?? '',
-        phone: json['phone'] ?? '',
-        pan: json['pan'] ?? '',
-        dateOfBirth: json['dateOfBirth'] ?? '',
-        aadhaar: json['aadhaar'] ?? '',
-        financialYear: json['financialYear'] ?? '2025–26',
-        profilePhotoPath: json['profilePhotoPath'] ?? '',
-        gender: json['gender'] ?? 'None',
-        notificationsEnabled: json['notificationsEnabled'] ?? true,
-        itrsFiledCount: json['itrsFiledCount'] ?? 0,
-      );
+    fullName: json['fullName'] ?? '',
+    email: json['email'] ?? '',
+    phone: json['phone'] ?? '',
+    pan: json['pan'] ?? '',
+    dateOfBirth: json['dateOfBirth'] ?? '',
+    aadhaar: json['aadhaar'] ?? '',
+    financialYear: json['financialYear'] ?? '2025–26',
+    profilePhotoPath: json['profilePhotoPath'] ?? '',
+    gender: json['gender'] ?? 'None',
+    notificationsEnabled: json['notificationsEnabled'] ?? true,
+    itrsFiledCount: json['itrsFiledCount'] ?? 0,
+  );
 }
 
 class ProfileRepository {
   static const _key = 'user_profile_v1';
+  static final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   static Future<UserProfile> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
-    if (raw == null) return UserProfile();
+    final cached = await _loadLocal();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return cached;
+
     try {
-      return UserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final snap = await _db.collection('users').doc(user.uid).get();
+      if (!snap.exists) {
+        if (cached.email.isEmpty && user.email != null) {
+          final updated = UserProfile.fromJson({
+            ...cached.toJson(),
+            'email': user.email!,
+          });
+          await save(updated);
+          return updated;
+        }
+        return cached;
+      }
+
+      final data = snap.data() ?? const <String, dynamic>{};
+      final merged = UserProfile.fromJson({
+        ...cached.toJson(),
+        ...data,
+        'email': data['email'] ?? user.email ?? cached.email,
+      });
+      await _saveLocal(merged);
+      return merged;
     } catch (_) {
-      return UserProfile();
+      return cached;
     }
   }
 
   static Future<void> save(UserProfile profile) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, jsonEncode(profile.toJson()));
+    final normalized = _sanitize(profile);
+    await _saveLocal(normalized);
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    await _db.collection('users').doc(user.uid).set({
+      ..._profileToPublicJson(normalized),
+      'uid': user.uid,
+      'email': normalized.email.isNotEmpty ? normalized.email : user.email,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   static Future<void> clear() async {
@@ -281,10 +359,51 @@ class ProfileRepository {
 
   static Future<UserProfile> update(Map<String, dynamic> fields) async {
     final current = await load();
-    final merged = UserProfile.fromJson({...current.toJson(), ...fields});
+    final merged = _sanitize(UserProfile.fromJson({
+      ...current.toJson(),
+      ...fields,
+    }));
     await save(merged);
     return merged;
   }
+
+  static Future<UserProfile> _loadLocal() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_key);
+    if (raw == null || raw.trim().isEmpty) return UserProfile();
+    try {
+      return UserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return UserProfile();
+    }
+  }
+
+  static Future<void> _saveLocal(UserProfile profile) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, jsonEncode(_profileToPublicJson(profile)));
+  }
+
+  static UserProfile _sanitize(UserProfile profile) => UserProfile(
+    fullName: profile.fullName,
+    email: profile.email,
+    phone: profile.phone,
+    financialYear: profile.financialYear,
+    profilePhotoPath: profile.profilePhotoPath,
+    gender: profile.gender,
+    notificationsEnabled: profile.notificationsEnabled,
+    itrsFiledCount: profile.itrsFiledCount,
+  );
+
+  static Map<String, dynamic> _profileToPublicJson(UserProfile profile) => {
+    'fullName': profile.fullName,
+    'email': profile.email,
+    'phone': profile.phone,
+    'financialYear': profile.financialYear,
+    'profilePhotoPath': profile.profilePhotoPath,
+    'gender': profile.gender,
+    'notificationsEnabled': profile.notificationsEnabled,
+    'itrsFiledCount': profile.itrsFiledCount,
+  };
 }
 
 // ─── APP ROOT ─────────────────────────────────────────────────────────────────
@@ -292,7 +411,11 @@ class ProfileRepository {
 class TaxApp extends StatelessWidget {
   final ThemeMode themeMode;
   final VoidCallback onThemeToggle;
-  const TaxApp({super.key, required this.themeMode, required this.onThemeToggle});
+  const TaxApp({
+    super.key,
+    required this.themeMode,
+    required this.onThemeToggle,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -404,11 +527,14 @@ class _SplashScreen extends StatelessWidget {
             SizedBox(height: 20),
             CircularProgressIndicator(color: Colors.white),
             SizedBox(height: 16),
-            Text('TaxEasy India',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700)),
+            Text(
+              'TaxEasy India',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       ),
@@ -441,15 +567,18 @@ class _MainNavigationState extends State<MainNavigation> {
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
         child: KeyedSubtree(
-            key: ValueKey(_currentIndex), child: _screens[_currentIndex]),
+          key: ValueKey(_currentIndex),
+          child: _screens[_currentIndex],
+        ),
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 20,
-                offset: const Offset(0, -4))
+              color: Colors.black.withOpacity(0.08),
+              blurRadius: 20,
+              offset: const Offset(0, -4),
+            ),
           ],
         ),
         child: NavigationBar(
@@ -457,25 +586,30 @@ class _MainNavigationState extends State<MainNavigation> {
           onDestinationSelected: (i) => setState(() => _currentIndex = i),
           destinations: const [
             NavigationDestination(
-                icon: Icon(Icons.grid_view_rounded),
-                selectedIcon: Icon(Icons.grid_view_rounded),
-                label: 'Home'),
+              icon: Icon(Icons.grid_view_rounded),
+              selectedIcon: Icon(Icons.grid_view_rounded),
+              label: 'Home',
+            ),
             NavigationDestination(
-                icon: Icon(Icons.speed_rounded),
-                selectedIcon: Icon(Icons.speed_rounded),
-                label: 'Assistant'),
+              icon: Icon(Icons.speed_rounded),
+              selectedIcon: Icon(Icons.speed_rounded),
+              label: 'Assistant',
+            ),
             NavigationDestination(
-                icon: Icon(Icons.calculate_rounded),
-                selectedIcon: Icon(Icons.calculate_rounded),
-                label: 'Calculators'),
+              icon: Icon(Icons.calculate_rounded),
+              selectedIcon: Icon(Icons.calculate_rounded),
+              label: 'Calculators',
+            ),
             NavigationDestination(
-                icon: Icon(Icons.workspace_premium_outlined),
-                selectedIcon: Icon(Icons.workspace_premium),
-                label: 'Schemes'),
+              icon: Icon(Icons.workspace_premium_outlined),
+              selectedIcon: Icon(Icons.workspace_premium),
+              label: 'Schemes',
+            ),
             NavigationDestination(
-                icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded),
-                label: 'Profile'),
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
+            ),
           ],
         ),
       ),
@@ -504,8 +638,10 @@ class _BeginnerTipState extends State<_BeginnerTip> {
         curve: Curves.easeInOut,
         child: Container(
           margin: const EdgeInsets.only(top: 6, bottom: 2),
-          padding:
-              EdgeInsets.symmetric(horizontal: 12, vertical: _expanded ? 10 : 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: _expanded ? 10 : 6,
+          ),
           decoration: BoxDecoration(
             color: AppColors.beginner.withOpacity(0.07),
             borderRadius: BorderRadius.circular(10),
@@ -514,8 +650,11 @@ class _BeginnerTipState extends State<_BeginnerTip> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.lightbulb_outline_rounded,
-                  size: 14, color: AppColors.beginner),
+              const Icon(
+                Icons.lightbulb_outline_rounded,
+                size: 14,
+                color: AppColors.beginner,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
@@ -526,27 +665,30 @@ class _BeginnerTipState extends State<_BeginnerTip> {
                           ? widget.term
                           : '${widget.term}  (tap to learn)',
                       style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.beginner),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.beginner,
+                      ),
                     ),
                     if (_expanded) ...[
                       const SizedBox(height: 4),
-                      Text(widget.plain,
-                          style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              height: 1.5)),
+                      Text(
+                        widget.plain,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                          height: 1.5,
+                        ),
+                      ),
                     ],
                   ],
                 ),
               ),
               Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 14,
-                  color: AppColors.beginner),
+                _expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                size: 14,
+                color: AppColors.beginner,
+              ),
             ],
           ),
         ),
@@ -565,18 +707,24 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title,
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-                letterSpacing: 0.2)),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+            letterSpacing: 0.2,
+          ),
+        ),
         if (actionLabel != null)
-          Text(actionLabel!,
-              style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.teal)),
+          Text(
+            actionLabel!,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.teal,
+            ),
+          ),
       ],
     );
   }
@@ -697,10 +845,7 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
-                  colors: [
-                    AppColors.teal.withOpacity(0.1),
-                    Colors.transparent,
-                  ],
+                  colors: [AppColors.teal.withOpacity(0.1), Colors.transparent],
                 ),
               ),
             ),
@@ -849,8 +994,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: const Color(0xFF151B26).withOpacity(0.92),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                              color: Colors.white.withOpacity(0.35),
-                              width: 1.2),
+                            color: Colors.white.withOpacity(0.35),
+                            width: 1.2,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.18),
@@ -861,13 +1007,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              vertical: 14, horizontal: 20),
+                            vertical: 14,
+                            horizontal: 20,
+                          ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.open_in_new_rounded,
-                                  color: Colors.white.withOpacity(0.9),
-                                  size: 18),
+                              Icon(
+                                Icons.open_in_new_rounded,
+                                color: Colors.white.withOpacity(0.9),
+                                size: 18,
+                              ),
                               const SizedBox(width: 10),
                               Text(
                                 'Visit Official e-Filing Portal',
@@ -890,12 +1040,15 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!_notificationsEnabled)
             const SliverPadding(
               padding: EdgeInsets.fromLTRB(20, 40, 20, 0),
-              sliver: SliverToBoxAdapter(
-                child: _NotificationDashboardCard(),
-              ),
+              sliver: SliverToBoxAdapter(child: _NotificationDashboardCard()),
             ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(20, _notificationsEnabled ? 40 : 20, 20, 0),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              _notificationsEnabled ? 40 : 20,
+              20,
+              0,
+            ),
             sliver: const SliverToBoxAdapter(child: _DashboardBeginnerBanner()),
           ),
           SliverPadding(
@@ -905,7 +1058,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(
-                      title: 'Important Deadlines', actionLabel: 'View All'),
+                    title: 'Important Deadlines',
+                    actionLabel: 'View All',
+                  ),
                   const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (context, c) {
@@ -966,9 +1121,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: _HomeTipsCarousel(controller: _tipsController),
             ),
           ),
-          const SliverToBoxAdapter(
-            child: _EZTaxAIEcosystem(),
-          ),
+          const SliverToBoxAdapter(child: _EZTaxAIEcosystem()),
           const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
         ],
       ),
@@ -993,7 +1146,12 @@ class _EZTaxAIEcosystem extends StatelessWidget {
           // Outer dotted circles
           _Circle(size: 300, dotted: true, color: color.withOpacity(0.05)),
           _Circle(size: 220, dotted: true, color: color.withOpacity(0.1)),
-          _Circle(size: 140, dotted: false, color: color.withOpacity(0.05), gradient: true),
+          _Circle(
+            size: 140,
+            dotted: false,
+            color: color.withOpacity(0.05),
+            gradient: true,
+          ),
 
           // Central Hub
           Container(
@@ -1011,13 +1169,17 @@ class _EZTaxAIEcosystem extends StatelessWidget {
                   color: const Color(0xFF0033CC).withOpacity(0.3),
                   blurRadius: 20,
                   spreadRadius: 5,
-                )
+                ),
               ],
             ),
             child: const Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.psychology_rounded, color: Colors.pinkAccent, size: 32),
+                Icon(
+                  Icons.psychology_rounded,
+                  color: Colors.pinkAccent,
+                  size: 32,
+                ),
                 SizedBox(height: 4),
                 Text(
                   'EZTAX AI',
@@ -1099,7 +1261,9 @@ class _Circle extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: dotted ? Border.all(color: color, width: 1, style: BorderStyle.solid) : null,
+        border: dotted
+            ? Border.all(color: color, width: 1, style: BorderStyle.solid)
+            : null,
         gradient: gradient
             ? RadialGradient(
                 colors: [color.withOpacity(0.2), Colors.transparent],
@@ -1108,9 +1272,7 @@ class _Circle extends StatelessWidget {
             : null,
       ),
       child: dotted
-          ? CustomPaint(
-              painter: _DottedCirclePainter(color: color),
-            )
+          ? CustomPaint(painter: _DottedCirclePainter(color: color))
           : null,
     );
   }
@@ -1184,7 +1346,7 @@ class _OrbitingNode extends StatelessWidget {
               color: Colors.black.withOpacity(0.08),
               blurRadius: 10,
               offset: const Offset(0, 4),
-            )
+            ),
           ],
         ),
         child: Row(
@@ -1223,39 +1385,33 @@ class _TaxYearTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     const gap = 10.0;
     const n = 4;
-    const items = <
-        ({
-          IconData icon,
-          String title,
-          String blurb,
-          _TimelinePhase phase
-        })
-    >[
-      (
-        icon: Icons.edit_note_rounded,
-        title: 'Document Preparation',
-        blurb: 'Gather Form 16, interest certificates, and expense proofs.',
-        phase: _TimelinePhase.done,
-      ),
-      (
-        icon: Icons.cloud_upload_rounded,
-        title: 'Filing',
-        blurb: 'Use the government portal to submit your completed ITR.',
-        phase: _TimelinePhase.active,
-      ),
-      (
-        icon: Icons.verified_user_outlined,
-        title: 'Verification',
-        blurb: 'Complete the mandatory e-verification after filing.',
-        phase: _TimelinePhase.upcoming,
-      ),
-      (
-        icon: Icons.settings_suggest_rounded,
-        title: 'Processing',
-        blurb: 'Income Tax Department processes and confirms your return.',
-        phase: _TimelinePhase.pending,
-      ),
-    ];
+    const items =
+        <({IconData icon, String title, String blurb, _TimelinePhase phase})>[
+          (
+            icon: Icons.edit_note_rounded,
+            title: 'Document Preparation',
+            blurb: 'Gather Form 16, interest certificates, and expense proofs.',
+            phase: _TimelinePhase.done,
+          ),
+          (
+            icon: Icons.cloud_upload_rounded,
+            title: 'Filing',
+            blurb: 'Use the government portal to submit your completed ITR.',
+            phase: _TimelinePhase.active,
+          ),
+          (
+            icon: Icons.verified_user_outlined,
+            title: 'Verification',
+            blurb: 'Complete the mandatory e-verification after filing.',
+            phase: _TimelinePhase.upcoming,
+          ),
+          (
+            icon: Icons.settings_suggest_rounded,
+            title: 'Processing',
+            blurb: 'Income Tax Department processes and confirms your return.',
+            phase: _TimelinePhase.pending,
+          ),
+        ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1370,8 +1526,9 @@ class _TimelinePhaseCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       decoration: BoxDecoration(
-        color: Colors.white
-            .withOpacity(phase == _TimelinePhase.active ? 0.18 : 0.1),
+        color: Colors.white.withOpacity(
+          phase == _TimelinePhase.active ? 0.18 : 0.1,
+        ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: phase == _TimelinePhase.active
@@ -1493,7 +1650,11 @@ class _DeadlineStripCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: accent.withOpacity(0.25)),
                     ),
-                    child: Icon(Icons.calendar_month_rounded, color: accent, size: 22),
+                    child: Icon(
+                      Icons.calendar_month_rounded,
+                      color: accent,
+                      size: 22,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -1518,7 +1679,10 @@ class _DeadlineStripCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
                       color: accent.withOpacity(0.12),
                       borderRadius: BorderRadius.circular(20),
@@ -1556,8 +1720,11 @@ class _NotificationDashboardCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.notifications_off_rounded,
-              color: AppColors.warning, size: 24),
+          const Icon(
+            Icons.notifications_off_rounded,
+            color: AppColors.warning,
+            size: 24,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -1616,8 +1783,11 @@ class _DashboardBeginnerBanner extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Icon(Icons.school_rounded,
-                color: AppColors.beginner, size: 22),
+            child: const Icon(
+              Icons.school_rounded,
+              color: AppColors.beginner,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           const Expanded(
@@ -1685,8 +1855,7 @@ class _HomeTipsCarousel extends StatelessWidget {
         icon: Icons.home_rounded,
         iconColor: const Color(0xFF5E35B1),
         title: 'Paying Rent?',
-        body:
-            'Get HRA exemption if your company gives House Rent Allowance!',
+        body: 'Get HRA exemption if your company gives House Rent Allowance!',
       ),
       _HomeTipPage(
         bg: const Color(0xFFE0F2FE),
@@ -1799,10 +1968,7 @@ class _HomeTipsCarousel extends StatelessWidget {
                     child: Center(
                       child: Opacity(
                         opacity: opacity,
-                        child: Transform.scale(
-                          scale: scale,
-                          child: pages[i],
-                        ),
+                        child: Transform.scale(scale: scale, child: pages[i]),
                       ),
                     ),
                   );
@@ -1862,10 +2028,7 @@ class _HomeTipPage extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            bg.withOpacity(0.98),
-            bg.withOpacity(0.70),
-          ],
+          colors: [bg.withOpacity(0.98), bg.withOpacity(0.70)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -1888,7 +2051,10 @@ class _HomeTipPage extends StatelessWidget {
               const Spacer(),
               if (tag != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: iconColor.withOpacity(0.10),
                     borderRadius: BorderRadius.circular(999),
@@ -1948,6 +2114,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _userId() => FirebaseAuth.instance.currentUser?.uid ?? 'guest';
 
+  int get _customChunkCount =>
+      TaxKnowledgeBase.chunks.where((c) => c.id.startsWith('pdf_')).length;
+
   @override
   void initState() {
     super.initState();
@@ -1975,7 +2144,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 'text':
                     '👋 **Namaste! I\'m Gemini** — your friendly AI assistant here to help you with anything from tax and finance to general knowledge.\n\nI can help with:\n- **Income Tax** — slabs, deductions, old vs new regime\n- **ITR Filing** — which form, deadlines, documents needed\n- **General Knowledge** — Answer any question, just like Google Gemini!\n- **Capital Gains** — stocks, property, crypto tax\n- **GST & Business** — rates, filing, compliance\n\nWhat can I help you with today? 🚀',
                 'ts': DateTime.now().toIso8601String(),
-              }
+              },
             ];
       _loadingHistory = false;
     });
@@ -1995,18 +2164,26 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(children: [
-          Icon(Icons.smart_toy_rounded, color: AppColors.navy),
-          SizedBox(width: 8),
-          Text('About Gemini'),
-        ]),
+        title: const Row(
+          children: [
+            Icon(Icons.smart_toy_rounded, color: AppColors.navy),
+            SizedBox(width: 8),
+            Text('About Gemini'),
+          ],
+        ),
         content: const Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Powered by', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            Text(
+              'Powered by',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
             SizedBox(height: 4),
-            Text('Google Gemini 2.0 Flash', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            Text(
+              'Google Gemini 2.0 Flash',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+            ),
             SizedBox(height: 12),
             Text(
               'This assistant remembers your entire conversation and uses it as context — just like Google Gemini. '
@@ -2014,8 +2191,14 @@ class _ChatScreenState extends State<ChatScreen> {
               style: TextStyle(fontSize: 13, height: 1.5),
             ),
             SizedBox(height: 12),
-            Text('Free API · No setup required · Works offline with fallback answers',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontStyle: FontStyle.italic)),
+            Text(
+              'Free API · No setup required · Works offline with fallback answers',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -2027,6 +2210,15 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openKnowledgeBase() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PdfUploadScreen()),
+    );
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _sendMessage([String? presetText]) async {
@@ -2055,17 +2247,22 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
 
     final botIndex = _messages.length - 1;
+    List<TaxChunk> retrieved = const [];
     try {
-      final retrieved = await _ragService.retrieve(text, topK: 7);
-      final context   = _ragService.buildContext(retrieved);
+      retrieved = await _ragService.retrieve(text, topK: 7);
+      final context = _ragService.buildContext(retrieved);
 
       final llm = LlmChatService();
 
       // Convert history for the Gemini API
-      final geminiHistory = historyForApi.map((m) => ChatMessage(
-        role: m['role'] == 'user' ? 'user' : 'model',
-        text: m['text'] as String,
-      )).toList();
+      final geminiHistory = historyForApi
+          .map(
+            (m) => ChatMessage(
+              role: m['role'] == 'user' ? 'user' : 'model',
+              text: m['text'] as String,
+            ),
+          )
+          .toList();
 
       final answer = await llm.generateReply(
         history: geminiHistory,
@@ -2073,31 +2270,63 @@ class _ChatScreenState extends State<ChatScreen> {
         ragContext: context,
       );
 
+      final shouldUseGroundedFallback =
+          answer.trim().isEmpty ||
+          answer == "Sorry, I could not answer that." ||
+          answer ==
+              "I'm having trouble connecting to the AI. Please check your internet and try again." ||
+          answer ==
+              "The AI model is currently warming up. Please try again in a few seconds.";
+
+      final finalAnswer = shouldUseGroundedFallback
+          ? _ragService.fallbackAnswer(text, retrieved)
+          : answer;
+      final answerWithCitations = _appendSourceCitations(
+        finalAnswer,
+        retrieved,
+      );
+
       if (!mounted) return;
       setState(() {
         _messages[botIndex] = {
           'role': 'bot',
-          'text': answer,
+          'text': answerWithCitations,
           'ts': DateTime.now().toIso8601String(),
         };
         _sending = false;
       });
       _scrollToBottom();
-      await ChatHistoryRepository.saveMessages(userId: userId, messages:
-        _messages.where((m) => m['text'] != '__typing__').toList());
+      await ChatHistoryRepository.saveMessages(
+        userId: userId,
+        messages: _messages.where((m) => m['text'] != '__typing__').toList(),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        final fallback = _ragService.fallbackAnswer(text, retrieved);
         _messages[botIndex] = {
           'role': 'bot',
-          'text': 'Sorry, I had trouble connecting. Please check your internet and try again.',
+          'text': _appendSourceCitations(fallback, retrieved),
           'ts': DateTime.now().toIso8601String(),
         };
         _sending = false;
       });
-      await ChatHistoryRepository.saveMessages(userId: userId, messages:
-        _messages.where((m) => m['text'] != '__typing__').toList());
+      await ChatHistoryRepository.saveMessages(
+        userId: userId,
+        messages: _messages.where((m) => m['text'] != '__typing__').toList(),
+      );
     }
+  }
+
+  String _appendSourceCitations(String answer, List<TaxChunk> retrieved) {
+    final citationNote = _ragService.buildSourceCitationNote(
+      retrieved,
+      maxSources: 4,
+    );
+    if (citationNote.isEmpty) return answer;
+
+    final cleanedAnswer = answer.split('**Sources:**').first.trim();
+    return '$cleanedAnswer\n\n$citationNote';
   }
 
   void _scrollToBottom() {
@@ -2116,101 +2345,152 @@ class _ChatScreenState extends State<ChatScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Column(children: [
-      Container(
-        color: Colors.white,
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Tap to ask:',
-              style: TextStyle(
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tap to ask:',
+                style: TextStyle(
                   fontSize: 11,
                   color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _SuggestedChip(
+                      'Upload your tax PDF',
+                      onTap: _openKnowledgeBase,
+                    ),
+                    _SuggestedChip(
+                      'What is income tax? 🤔',
+                      onTap: () {
+                        _sendMessage('What is income tax?');
+                      },
+                    ),
+                    _SuggestedChip(
+                      'How do I save tax? 💰',
+                      onTap: () {
+                        _sendMessage('How do I save tax?');
+                      },
+                    ),
+                    _SuggestedChip(
+                      'New vs Old Regime',
+                      onTap: () {
+                        _sendMessage('New vs Old Tax Regime');
+                      },
+                    ),
+                    _SuggestedChip(
+                      'What is ITR?',
+                      onTap: () {
+                        _sendMessage('What is ITR?');
+                      },
+                    ),
+                    _SuggestedChip(
+                      'What is 80C?',
+                      onTap: () {
+                        _sendMessage('What is 80C?');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: AppColors.divider),
+        Expanded(
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: const EdgeInsets.all(16),
+            itemCount: _messages.length,
+            itemBuilder: (context, i) {
+              final msg = _messages[i];
+              final isUser = msg['role'] == 'user';
+              final text = (msg['text'] ?? '').toString();
+              return _ChatBubble(text: text, isUser: isUser);
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: AppColors.divider)),
+            ),
             child: Row(
               children: [
-                _SuggestedChip('What is income tax? 🤔', onTap: () { _sendMessage('What is income tax?'); }),
-                _SuggestedChip('How do I save tax? 💰', onTap: () { _sendMessage('How do I save tax?'); }),
-                _SuggestedChip('New vs Old Regime', onTap: () { _sendMessage('New vs Old Tax Regime'); }),
-                _SuggestedChip('What is ITR?', onTap: () { _sendMessage('What is ITR?'); }),
-                _SuggestedChip('What is 80C?', onTap: () { _sendMessage('What is 80C?'); }),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppColors.divider),
+                    ),
+                    child: TextField(
+                      controller: _controller,
+                      decoration: const InputDecoration.collapsed(
+                        hintText: 'Type your tax question here…',
+                        hintStyle: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 14,
+                        ),
+                      ),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textPrimary,
+                      ),
+                      onSubmitted: (_) => _sendMessage(),
+                      enabled: !_sending,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () => _sendMessage(),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.navy, Color(0xFF1B3B6F)],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.navy.withOpacity(0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.send_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-        ]),
-      ),
-      const Divider(height: 1, color: AppColors.divider),
-      Expanded(
-        child: ListView.builder(
-          controller: _scrollController,
-          padding: const EdgeInsets.all(16),
-          itemCount: _messages.length,
-          itemBuilder: (context, i) {
-            final msg = _messages[i];
-            final isUser = msg['role'] == 'user';
-            final text = (msg['text'] ?? '').toString();
-            return _ChatBubble(text: text, isUser: isUser);
-          },
         ),
-      ),
-      SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppColors.divider)),
-          ),
-          child: Row(children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.divider),
-                ),
-                child: TextField(
-                  controller: _controller,
-                  decoration: const InputDecoration.collapsed(
-                    hintText: 'Type your tax question here…',
-                    hintStyle: TextStyle(
-                        color: AppColors.textSecondary, fontSize: 14),
-                  ),
-                  style: const TextStyle(
-                      fontSize: 14, color: AppColors.textPrimary),
-                  onSubmitted: (_) => _sendMessage(),
-                  enabled: !_sending,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            GestureDetector(
-              onTap: () => _sendMessage(),
-              child: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      colors: [AppColors.navy, Color(0xFF1B3B6F)]),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                        color: AppColors.navy.withOpacity(0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4))
-                  ],
-                ),
-                child: const Icon(Icons.send_rounded,
-                    color: Colors.white, size: 20),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    ]);
+      ],
+    );
   }
 
   Widget _buildHistoryTab() {
@@ -2246,7 +2526,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         'role': 'bot',
                         'text': 'History cleared. Ask a new question anytime.',
                         'ts': DateTime.now().toIso8601String(),
-                      }
+                      },
                     ];
                   });
                 },
@@ -2268,7 +2548,9 @@ class _ChatScreenState extends State<ChatScreen> {
               // Simple timestamp hint (keeps history more useful/engaging).
               final ts = msg['ts']?.toString();
               return Column(
-                crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                crossAxisAlignment: isUser
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
                 children: [
                   if (ts != null)
                     Padding(
@@ -2300,8 +2582,26 @@ class _ChatScreenState extends State<ChatScreen> {
         resizeToAvoidBottomInset: true,
         appBar: GradientAppBar(
           title: 'Tax Assistant',
-          subtitle: 'Ask anything — no silly questions!',
+          subtitle: 'Ask anything • $_customChunkCount uploaded PDF chunks',
           actions: [
+            Container(
+              width: 36,
+              height: 36,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                icon: const Icon(
+                  Icons.upload_file_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                onPressed: _openKnowledgeBase,
+              ),
+            ),
             Container(
               width: 36,
               height: 36,
@@ -2311,7 +2611,11 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               child: IconButton(
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.settings_rounded, color: Colors.white, size: 20),
+                icon: const Icon(
+                  Icons.settings_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
                 onPressed: _showSettingsDialog,
               ),
             ),
@@ -2331,10 +2635,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             Expanded(
               child: TabBarView(
-                children: [
-                  _buildChatTab(),
-                  _buildHistoryTab(),
-                ],
+                children: [_buildChatTab(), _buildHistoryTab()],
               ),
             ),
           ],
@@ -2356,14 +2657,18 @@ class _SuggestedChip extends StatelessWidget {
         margin: const EdgeInsets.only(right: 8),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-            color: AppColors.navy.withOpacity(0.07),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.navy.withOpacity(0.15))),
-        child: Text(label,
-            style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.navy)),
+          color: AppColors.navy.withOpacity(0.07),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.navy.withOpacity(0.15)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.navy,
+          ),
+        ),
       ),
     );
   }
@@ -2383,8 +2688,9 @@ class _TypingIndicatorState extends State<_TypingIndicator>
   void initState() {
     super.initState();
     _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 900))
-      ..repeat();
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat();
   }
 
   @override
@@ -2401,12 +2707,19 @@ class _TypingIndicatorState extends State<_TypingIndicator>
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Container(
-            width: 32, height: 32,
+            width: 32,
+            height: 32,
             decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [AppColors.navy, Color(0xFF1B3B6F)]),
+              gradient: LinearGradient(
+                colors: [AppColors.navy, Color(0xFF1B3B6F)],
+              ),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 16),
+            child: const Icon(
+              Icons.smart_toy_rounded,
+              color: Colors.white,
+              size: 16,
+            ),
           ),
           const SizedBox(width: 8),
           Container(
@@ -2414,11 +2727,19 @@ class _TypingIndicatorState extends State<_TypingIndicator>
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(18), topRight: Radius.circular(18),
-                bottomRight: Radius.circular(18), bottomLeft: Radius.circular(4),
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomRight: Radius.circular(18),
+                bottomLeft: Radius.circular(4),
               ),
               border: Border.all(color: AppColors.divider),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2))],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: AnimatedBuilder(
               animation: _ctrl,
@@ -2433,9 +2754,12 @@ class _TypingIndicatorState extends State<_TypingIndicator>
                     child: Transform.translate(
                       offset: Offset(0, dy),
                       child: Container(
-                        width: 7, height: 7,
+                        width: 7,
+                        height: 7,
                         decoration: const BoxDecoration(
-                          color: AppColors.textSecondary, shape: BoxShape.circle),
+                          color: AppColors.textSecondary,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
                   );
@@ -2464,76 +2788,96 @@ class _ChatBubble extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        mainAxisAlignment:
-            isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isUser) ...[
             Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                        colors: [AppColors.navy, Color(0xFF1B3B6F)]),
-                    shape: BoxShape.circle),
-                child: const Icon(Icons.smart_toy_rounded,
-                    color: Colors.white, size: 16)),
+              width: 32,
+              height: 32,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [AppColors.navy, Color(0xFF1B3B6F)],
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.smart_toy_rounded,
+                color: Colors.white,
+                size: 16,
+              ),
+            ),
             const SizedBox(width: 8),
           ],
           Flexible(
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
                 color: isUser ? AppColors.navy : Colors.white,
                 borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(18),
-                    topRight: const Radius.circular(18),
-                    bottomLeft: Radius.circular(isUser ? 18 : 4),
-                    bottomRight: Radius.circular(isUser ? 4 : 18)),
+                  topLeft: const Radius.circular(18),
+                  topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(isUser ? 18 : 4),
+                  bottomRight: Radius.circular(isUser ? 4 : 18),
+                ),
                 border: isUser ? null : Border.all(color: AppColors.divider),
                 boxShadow: [
                   BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2))
+                    color: Colors.black.withOpacity(0.04),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
                 ],
               ),
               child: isUser
-                  ? Text(text,
+                  ? Text(
+                      text,
                       style: const TextStyle(
-                          color: Colors.white, fontSize: 14, height: 1.5))
+                        color: Colors.white,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                    )
                   : MarkdownBody(
                       data: text,
                       selectable: true,
                       onTapLink: (text, href, title) {
                         if (text.contains('GST Calculator')) {
                           Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      const GSTCalculatorScreen()));
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const GSTCalculatorScreen(),
+                            ),
+                          );
                         } else if (text.contains('Tax Regime Comparator')) {
                           Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      const IncomeTaxCalculatorScreen()));
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const IncomeTaxCalculatorScreen(),
+                            ),
+                          );
                         } else if (text.contains('Property Tax Tool')) {
                           Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      const PropertyTaxCalculatorScreen()));
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const PropertyTaxCalculatorScreen(),
+                            ),
+                          );
                         }
                       },
                       styleSheet: MarkdownStyleSheet(
                         p: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 14,
-                            height: 1.5),
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          height: 1.5,
+                        ),
                         strong: const TextStyle(
-                            color: AppColors.navy, fontWeight: FontWeight.w800),
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
                         listBullet: const TextStyle(color: AppColors.teal),
                       ),
                     ),
@@ -2558,7 +2902,7 @@ class CalculatorsScreen extends StatelessWidget {
       'icon': Icons.account_balance_wallet_rounded,
       'color': Color(0xFF3B82F6),
       'type': 'income',
-      'emoji': '💼'
+      'emoji': '💼',
     },
     {
       'title': 'GST Calculator',
@@ -2566,7 +2910,7 @@ class CalculatorsScreen extends StatelessWidget {
       'icon': Icons.receipt_long_rounded,
       'color': Color(0xFFF59E0B),
       'type': 'gst',
-      'emoji': '🛒'
+      'emoji': '🛒',
     },
     {
       'title': 'Property Tax',
@@ -2574,7 +2918,7 @@ class CalculatorsScreen extends StatelessWidget {
       'icon': Icons.home_work_rounded,
       'color': Color(0xFF8B5CF6),
       'type': 'property',
-      'emoji': '🏠'
+      'emoji': '🏠',
     },
   ];
 
@@ -2583,8 +2927,9 @@ class CalculatorsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: GradientAppBar(
-          title: 'Tax Calculators',
-          subtitle: 'Tap any calculator to get started'),
+        title: 'Tax Calculators',
+        subtitle: 'Tap any calculator to get started',
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2593,21 +2938,30 @@ class CalculatorsScreen extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                  color: AppColors.beginner.withOpacity(0.07),
-                  borderRadius: BorderRadius.circular(14),
-                  border:
-                      Border.all(color: AppColors.beginner.withOpacity(0.2))),
-              child: const Row(children: [
-                Icon(Icons.school_rounded, color: AppColors.beginner, size: 20),
-                SizedBox(width: 10),
-                Expanded(
+                color: AppColors.beginner.withOpacity(0.07),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.beginner.withOpacity(0.2)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.school_rounded,
+                    color: AppColors.beginner,
+                    size: 20,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
                     child: Text(
-                        'Just enter your salary — the app will explain each step as you go. No prior knowledge needed! 🙌',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                            height: 1.4))),
-              ]),
+                      'Just enter your salary — the app will explain each step as you go. No prior knowledge needed! 🙌',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 20),
             Expanded(
@@ -2658,13 +3012,14 @@ class _CalcCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
-  const _CalcCard(
-      {required this.title,
-      required this.subtitle,
-      required this.icon,
-      required this.color,
-      required this.emoji,
-      required this.onTap});
+  const _CalcCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.emoji,
+    required this.onTap,
+  });
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -2676,45 +3031,63 @@ class _CalcCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: color.withOpacity(0.2))),
-          child: Row(children: [
-            Container(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withOpacity(0.2)),
+          ),
+          child: Row(
+            children: [
+              Container(
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(18)),
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(18),
+                ),
                 child: Center(
-                    child: Text(emoji,
-                        style: const TextStyle(fontSize: 28)))),
-            const SizedBox(width: 16),
-            Expanded(
+                  child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
                 child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(title,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
                       style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          color: AppColors.textPrimary)),
-                  const SizedBox(height: 5),
-                  Text(subtitle,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      subtitle,
                       style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          height: 1.4)),
-                ])),
-            const SizedBox(width: 8),
-            Container(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10)),
-                child: Icon(Icons.arrow_forward_rounded,
-                    color: color, size: 18)),
-          ]),
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.arrow_forward_rounded,
+                  color: color,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2732,8 +3105,7 @@ class IncomeTaxCalculatorScreen extends StatefulWidget {
       _IncomeTaxCalculatorScreenState();
 }
 
-class _IncomeTaxCalculatorScreenState
-    extends State<IncomeTaxCalculatorScreen> {
+class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
   final _incomeCtrl = TextEditingController();
   final _deductionCtrl = TextEditingController(text: '150000');
   final _hraCtrl = TextEditingController(text: '0');
@@ -2758,10 +3130,10 @@ class _IncomeTaxCalculatorScreenState
     double tax = taxable <= 250000
         ? 0
         : taxable <= 500000
-            ? (taxable - 250000) * 0.05
-            : taxable <= 1000000
-                ? 12500 + (taxable - 500000) * 0.20
-                : 112500 + (taxable - 1000000) * 0.30;
+        ? (taxable - 250000) * 0.05
+        : taxable <= 1000000
+        ? 12500 + (taxable - 500000) * 0.20
+        : 112500 + (taxable - 1000000) * 0.30;
     if (taxable <= 500000) tax = 0;
     return tax * 1.04;
   }
@@ -2771,26 +3143,26 @@ class _IncomeTaxCalculatorScreenState
     double tax = taxable <= 400000
         ? 0
         : taxable <= 800000
-            ? (taxable - 400000) * 0.05
-            : taxable <= 1200000
-                ? 20000 + (taxable - 800000) * 0.10
-                : taxable <= 1600000
-                    ? 60000 + (taxable - 1200000) * 0.15
-                    : taxable <= 2000000
-                        ? 120000 + (taxable - 1600000) * 0.20
-                        : taxable <= 2400000
-                            ? 200000 + (taxable - 2000000) * 0.25
-                            : 300000 + (taxable - 2400000) * 0.30;
+        ? (taxable - 400000) * 0.05
+        : taxable <= 1200000
+        ? 20000 + (taxable - 800000) * 0.10
+        : taxable <= 1600000
+        ? 60000 + (taxable - 1200000) * 0.15
+        : taxable <= 2000000
+        ? 120000 + (taxable - 1600000) * 0.20
+        : taxable <= 2400000
+        ? 200000 + (taxable - 2000000) * 0.25
+        : 300000 + (taxable - 2400000) * 0.30;
     if (taxable <= 1200000) tax = 0;
     return tax * 1.04;
   }
 
   void _calculate() {
-    final income =
-        double.tryParse(_incomeCtrl.text.replaceAll(',', ''));
+    final income = double.tryParse(_incomeCtrl.text.replaceAll(',', ''));
     if (income == null || income <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter a valid income amount')));
+        const SnackBar(content: Text('Please enter a valid income amount')),
+      );
       return;
     }
     setState(() {
@@ -2815,185 +3187,283 @@ class _IncomeTaxCalculatorScreenState
       backgroundColor: AppColors.surface,
       resizeToAvoidBottomInset: true,
       appBar: GradientAppBar(
-          title: 'Income Tax Calculator',
-          subtitle: 'Budget 2025 · New & Old Regime'),
+        title: 'Income Tax Calculator',
+        subtitle: 'Budget 2025 · New & Old Regime',
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const _BeginnerTip(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _BeginnerTip(
               term: '💡 What is Income Tax?',
               plain:
-                  'Income tax is the money you pay to the government from what you earn. The more you earn, the higher the percentage you pay.'),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.divider)),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Your Details',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                      color: AppColors.textPrimary)),
-              const SizedBox(height: 16),
-              _field('💰 Annual Salary / Income (₹)', _incomeCtrl,
-                  'e.g. 800000 for ₹8 Lakh'),
-              const SizedBox(height: 14),
-              _field('📦 80C Savings (₹)', _deductionCtrl, 'Max ₹1,50,000'),
-              const SizedBox(height: 14),
-              _field('🏠 HRA Exemption (₹)', _hraCtrl, '0 if not applicable'),
-              const SizedBox(height: 14),
-              _field('🏦 NPS Extra Saving (₹)', _npsCtrl,
-                  'Max ₹50,000 under 80CCD(1B)'),
-              const SizedBox(height: 20),
-              SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                      onPressed: _calculate,
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.navy,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14))),
-                      child: const Text('Calculate My Tax →',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 15)))),
-            ]),
-          ),
-          if (_calculated) ...[
+                  'Income tax is the money you pay to the government from what you earn. The more you earn, the higher the percentage you pay.',
+            ),
             const SizedBox(height: 16),
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [
-                    AppColors.teal.withOpacity(0.15),
-                    AppColors.teal.withOpacity(0.05)
-                  ]),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Your Details',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _field(
+                    '💰 Annual Salary / Income (₹)',
+                    _incomeCtrl,
+                    'e.g. 800000 for ₹8 Lakh',
+                  ),
+                  const SizedBox(height: 14),
+                  _field('📦 80C Savings (₹)', _deductionCtrl, 'Max ₹1,50,000'),
+                  const SizedBox(height: 14),
+                  _field(
+                    '🏠 HRA Exemption (₹)',
+                    _hraCtrl,
+                    '0 if not applicable',
+                  ),
+                  const SizedBox(height: 14),
+                  _field(
+                    '🏦 NPS Extra Saving (₹)',
+                    _npsCtrl,
+                    'Max ₹50,000 under 80CCD(1B)',
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _calculate,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.navy,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Calculate My Tax →',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_calculated) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.teal.withOpacity(0.15),
+                      AppColors.teal.withOpacity(0.05),
+                    ],
+                  ),
                   borderRadius: BorderRadius.circular(16),
-                  border:
-                      Border.all(color: AppColors.teal.withOpacity(0.35))),
-              child: Row(children: [
-                Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.teal.withOpacity(0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
                         color: AppColors.teal.withOpacity(0.15),
-                        shape: BoxShape.circle),
-                    child: const Icon(Icons.thumb_up_rounded,
-                        color: AppColors.teal, size: 22)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Column(
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.thumb_up_rounded,
+                        color: AppColors.teal,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Text('$better saves you more! 🎉',
-                          style: const TextStyle(
+                          Text(
+                            '$better saves you more! 🎉',
+                            style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 15,
-                              color: AppColors.textPrimary)),
-                      Text('You save ${_fmt(saving)} by choosing $better',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary)),
-                    ])),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                  child: _regimeCard('Old Regime', _oldTax,
-                      const Color(0xFF3B82F6), _oldTax <= _newTax)),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: _regimeCard('New Regime\n(Budget 2025)', _newTax,
-                      AppColors.teal, _newTax < _oldTax)),
-            ]),
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'You save ${_fmt(saving)} by choosing $better',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _regimeCard(
+                      'Old Regime',
+                      _oldTax,
+                      const Color(0xFF3B82F6),
+                      _oldTax <= _newTax,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _regimeCard(
+                      'New Regime\n(Budget 2025)',
+                      _newTax,
+                      AppColors.teal,
+                      _newTax < _oldTax,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 80),
           ],
-          const SizedBox(height: 80),
-        ]),
+        ),
       ),
     );
   }
 
   Widget _field(String label, TextEditingController ctrl, String hint) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
             style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary)),
-        const SizedBox(height: 6),
-        TextField(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextField(
             controller: ctrl,
             keyboardType: TextInputType.number,
             style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary),
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
             decoration: InputDecoration(
-                hintText: hint,
-                hintStyle: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12),
-                filled: true,
-                fillColor: AppColors.surface,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.divider)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.divider)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.navy, width: 1.5)),
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12))),
-      ]);
+              hintText: hint,
+              hintStyle: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.divider),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.divider),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.navy, width: 1.5),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+            ),
+          ),
+        ],
+      );
 
   Widget _regimeCard(
-          String regime, double tax, Color color, bool isRecommended) =>
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-            color: isRecommended ? color.withOpacity(0.08) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-                color: isRecommended ? color : AppColors.divider,
-                width: isRecommended ? 2 : 1)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
+    String regime,
+    double tax,
+    Color color,
+    bool isRecommended,
+  ) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: isRecommended ? color.withOpacity(0.08) : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: isRecommended ? color : AppColors.divider,
+        width: isRecommended ? 2 : 1,
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
             Expanded(
-                child: Text(regime,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary))),
+              child: Text(
+                regime,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
             if (isRecommended)
               Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                      color: color, borderRadius: BorderRadius.circular(6)),
-                  child: const Text('✓ Best',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700))),
-          ]),
-          const SizedBox(height: 8),
-          Text(_fmt(tax),
-              style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w900, color: color)),
-          const SizedBox(height: 2),
-          const Text('Tax + 4% Cess',
-              style:
-                  TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-        ]),
-      );
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  '✓ Best',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _fmt(tax),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'Tax + 4% Cess',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
+      ],
+    ),
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3013,22 +3483,58 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
       _selectedCategory = 'Standard Goods (18%)';
   double _gstRate = 18;
   bool _calculated = false;
-  double _baseAmount = 0, _cgst = 0, _sgst = 0, _igst = 0, _totalGST = 0, _totalAmount = 0;
+  double _baseAmount = 0,
+      _cgst = 0,
+      _sgst = 0,
+      _igst = 0,
+      _totalGST = 0,
+      _totalAmount = 0;
 
   static const List<Map<String, Object>> _categories = [
-    {'name': 'Essential Food (Rice, Wheat, Milk)', 'rate': 0.0,  'eg': 'Fruits, Vegetables, Eggs', 'emoji': '🍚'},
-    {'name': 'Basic Food / Spices',                'rate': 5.0,  'eg': 'Sugar, Tea, Coffee',        'emoji': '🌿'},
-    {'name': 'Gold & Jewellery',                   'rate': 3.0,  'eg': 'Gold bars, Diamonds',        'emoji': '💍'},
-    {'name': 'Clothes & Household Items',          'rate': 12.0, 'eg': 'Apparel >₹1000',             'emoji': '👕'},
-    {'name': 'Standard Goods (18%)',               'rate': 18.0, 'eg': 'Electronics, AC',            'emoji': '📱'},
-    {'name': 'Luxury & Sin Goods (28%)',           'rate': 28.0, 'eg': 'Cars, Tobacco',              'emoji': '🚗'},
+    {
+      'name': 'Essential Food (Rice, Wheat, Milk)',
+      'rate': 0.0,
+      'eg': 'Fruits, Vegetables, Eggs',
+      'emoji': '🍚',
+    },
+    {
+      'name': 'Basic Food / Spices',
+      'rate': 5.0,
+      'eg': 'Sugar, Tea, Coffee',
+      'emoji': '🌿',
+    },
+    {
+      'name': 'Gold & Jewellery',
+      'rate': 3.0,
+      'eg': 'Gold bars, Diamonds',
+      'emoji': '💍',
+    },
+    {
+      'name': 'Clothes & Household Items',
+      'rate': 12.0,
+      'eg': 'Apparel >₹1000',
+      'emoji': '👕',
+    },
+    {
+      'name': 'Standard Goods (18%)',
+      'rate': 18.0,
+      'eg': 'Electronics, AC',
+      'emoji': '📱',
+    },
+    {
+      'name': 'Luxury & Sin Goods (28%)',
+      'rate': 28.0,
+      'eg': 'Cars, Tobacco',
+      'emoji': '🚗',
+    },
   ];
 
   void _calculate() {
     final amount = double.tryParse(_amountCtrl.text.replaceAll(',', ''));
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter a valid amount')));
+        const SnackBar(content: Text('Please enter a valid amount')),
+      );
       return;
     }
     setState(() {
@@ -3038,8 +3544,7 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
       _totalGST = _calcType == 'Exclusive'
           ? amount * _gstRate / 100
           : amount - _baseAmount;
-      _totalAmount =
-          _calcType == 'Exclusive' ? amount + _totalGST : amount;
+      _totalAmount = _calcType == 'Exclusive' ? amount + _totalGST : amount;
       if (_txnType == 'Intra-State') {
         _cgst = _totalGST / 2;
         _sgst = _totalGST / 2;
@@ -3055,296 +3560,392 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
 
   String _fmt(double v) => '₹${v.toStringAsFixed(2)}';
 
-  Widget _seg(List<String> opts, String sel, Function(String) fn, Color color) =>
-      Container(
-        decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.divider)),
-        child: Row(
-            children: opts.map((o) {
-          final isSel = o == sel;
-          return Expanded(
-              child: GestureDetector(
-                  onTap: () => fn(o),
-                  child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.all(3),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                          color: isSel ? color : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Text(o,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: isSel
-                                  ? Colors.white
-                                  : AppColors.textSecondary)))));
-        }).toList()),
-      );
+  Widget _seg(
+    List<String> opts,
+    String sel,
+    Function(String) fn,
+    Color color,
+  ) => Container(
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: AppColors.divider),
+    ),
+    child: Row(
+      children: opts.map((o) {
+        final isSel = o == sel;
+        return Expanded(
+          child: GestureDetector(
+            onTap: () => fn(o),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.all(3),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: isSel ? color : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                o,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isSel ? Colors.white : AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        backgroundColor: AppColors.surface,
-        resizeToAvoidBottomInset: true,
-        appBar: GradientAppBar(
-            title: 'GST Calculator',
-            subtitle: 'Goods & Services Tax · India'),
-        body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              const _BeginnerTip(
-                  term: '💡 What is GST?',
-                  plain:
-                      'GST is a tax added to the price of almost everything you buy in India. The rate depends on what you buy — food 0-5%, electronics 18%, luxury cars 28%.'),
-              const SizedBox(height: 14),
-              Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.divider)),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Category',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                color: AppColors.textPrimary)),
-                        const SizedBox(height: 12),
-                        Container(
-                            width: double.infinity,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                border:
-                                    Border.all(color: AppColors.divider)),
-                            child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                    value: _selectedCategory,
-                                    isExpanded: true,
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textPrimary,
-                                        fontWeight: FontWeight.w600),
-                                    items: _categories
-                                        .map((c) => DropdownMenuItem<String>(
-                                            value: c['name'] as String,
-                                            child: Row(children: [
-                                              Text(c['emoji'] as String,
-                                                  style: const TextStyle(
-                                                      fontSize: 16)),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                  child: Text(
-                                                      c['name'] as String,
-                                                      style: const TextStyle(
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w700)))
-                                            ])))
-                                        .toList(),
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      final cat = _categories.firstWhere(
-                                          (c) => c['name'] == v);
-                                      setState(() {
-                                        _selectedCategory = v;
-                                        _gstRate = cat['rate'] as double;
-                                        _calculated = false;
-                                      });
-                                    }))),
-                        const SizedBox(height: 12),
-                        Row(children: [
-                          const Text('GST Rate: ',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary)),
-                          Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                  color: const Color(0xFFF59E0B)
-                                      .withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(20)),
-                              child: Text(
-                                  '${_gstRate.toStringAsFixed(0)}%',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
-                                      color: Color(0xFFF59E0B)))),
-                          if (_gstRate == 0) const SizedBox(width: 8),
-                          if (_gstRate == 0)
-                            const Text('🎉 No GST!',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.success,
-                                    fontWeight: FontWeight.w600)),
-                        ]),
-                      ])),
-              const SizedBox(height: 14),
-              Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.divider)),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Enter Amount',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                color: AppColors.textPrimary)),
-                        const SizedBox(height: 14),
-                        TextField(
-                            controller: _amountCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary),
-                            decoration: InputDecoration(
-                                hintText: 'Enter amount',
-                                prefixText: '₹ ',
-                                filled: true,
-                                fillColor: AppColors.surface,
-                                border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.divider)),
-                                enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.divider)),
-                                focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: Color(0xFFF59E0B),
-                                        width: 1.5)),
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 12))),
-                        const SizedBox(height: 14),
-                        const Text('Amount Type',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 8),
-                        _seg(
-                            ['Exclusive', 'Inclusive'],
-                            _calcType,
-                            (v) => setState(
-                                () {_calcType = v; _calculated = false;}),
-                            const Color(0xFFF59E0B)),
-                        const SizedBox(height: 14),
-                        const Text('Transaction Type',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 8),
-                        _seg(
-                            ['Intra-State', 'Inter-State'],
-                            _txnType,
-                            (v) => setState(
-                                () {_txnType = v; _calculated = false;}),
-                            const Color(0xFFF59E0B)),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                                onPressed: _calculate,
-                                style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFF59E0B),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 16),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(14))),
-                                child: const Text('Calculate GST →',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15)))),
-                      ])),
-              if (_calculated) ...[
-                const SizedBox(height: 14),
-                Container(
-                    padding: const EdgeInsets.all(16),
+      backgroundColor: AppColors.surface,
+      resizeToAvoidBottomInset: true,
+      appBar: GradientAppBar(
+        title: 'GST Calculator',
+        subtitle: 'Goods & Services Tax · India',
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            const _BeginnerTip(
+              term: '💡 What is GST?',
+              plain:
+                  'GST is a tax added to the price of almost everything you buy in India. The rate depends on what you buy — food 0-5%, electronics 18%, luxury cars 28%.',
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Category',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: const Color(0xFFF59E0B).withOpacity(0.4))),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(children: [
-                            Icon(Icons.receipt_long_rounded,
-                                color: Color(0xFFF59E0B), size: 20),
-                            SizedBox(width: 8),
-                            Text('GST Breakdown',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
-                                    color: AppColors.textPrimary))
-                          ]),
-                          const SizedBox(height: 16),
-                          _row('Price Before GST', _fmt(_baseAmount), false),
-                          const Divider(height: 20, color: AppColors.divider),
-                          if (_txnType == 'Intra-State') ...[
-                            _row(
-                                'CGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
-                                _fmt(_cgst),
-                                false),
-                            const SizedBox(height: 8),
-                            _row(
-                                'SGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
-                                _fmt(_sgst),
-                                false)
-                          ] else
-                            _row(
-                                'IGST (${_gstRate.toStringAsFixed(0)}%)',
-                                _fmt(_igst),
-                                false),
-                          const Divider(height: 20, color: AppColors.divider),
-                          _row('Total GST', _fmt(_totalGST), false),
-                          const SizedBox(height: 4),
-                          _row('Final Price', _fmt(_totalAmount), true),
-                        ])),
-              ],
-              const SizedBox(height: 80),
-            ])));
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.divider),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _selectedCategory,
+                        isExpanded: true,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        items: _categories
+                            .map(
+                              (c) => DropdownMenuItem<String>(
+                                value: c['name'] as String,
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      c['emoji'] as String,
+                                      style: const TextStyle(fontSize: 16),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        c['name'] as String,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          final cat = _categories.firstWhere(
+                            (c) => c['name'] == v,
+                          );
+                          setState(() {
+                            _selectedCategory = v;
+                            _gstRate = cat['rate'] as double;
+                            _calculated = false;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Text(
+                        'GST Rate: ',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${_gstRate.toStringAsFixed(0)}%',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                      if (_gstRate == 0) const SizedBox(width: 8),
+                      if (_gstRate == 0)
+                        const Text(
+                          '🎉 No GST!',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Enter Amount',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _amountCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Enter amount',
+                      prefixText: '₹ ',
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: AppColors.divider),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: AppColors.divider),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: Color(0xFFF59E0B),
+                          width: 1.5,
+                        ),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Amount Type',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _seg(
+                    ['Exclusive', 'Inclusive'],
+                    _calcType,
+                    (v) => setState(() {
+                      _calcType = v;
+                      _calculated = false;
+                    }),
+                    const Color(0xFFF59E0B),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Transaction Type',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _seg(
+                    ['Intra-State', 'Inter-State'],
+                    _txnType,
+                    (v) => setState(() {
+                      _txnType = v;
+                      _calculated = false;
+                    }),
+                    const Color(0xFFF59E0B),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _calculate,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFF59E0B),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Calculate GST →',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_calculated) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withOpacity(0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.receipt_long_rounded,
+                          color: Color(0xFFF59E0B),
+                          size: 20,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'GST Breakdown',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _row('Price Before GST', _fmt(_baseAmount), false),
+                    const Divider(height: 20, color: AppColors.divider),
+                    if (_txnType == 'Intra-State') ...[
+                      _row(
+                        'CGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
+                        _fmt(_cgst),
+                        false,
+                      ),
+                      const SizedBox(height: 8),
+                      _row(
+                        'SGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
+                        _fmt(_sgst),
+                        false,
+                      ),
+                    ] else
+                      _row(
+                        'IGST (${_gstRate.toStringAsFixed(0)}%)',
+                        _fmt(_igst),
+                        false,
+                      ),
+                    const Divider(height: 20, color: AppColors.divider),
+                    _row('Total GST', _fmt(_totalGST), false),
+                    const SizedBox(height: 4),
+                    _row('Final Price', _fmt(_totalAmount), true),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 80),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _row(String l, String v, bool h) => Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-                child: Text(l,
-                    style: TextStyle(
-                        fontSize: h ? 14 : 13,
-                        fontWeight:
-                            h ? FontWeight.w700 : FontWeight.w500,
-                        color: h
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary))),
-            Text(v,
-                style: TextStyle(
-                    fontSize: h ? 17 : 13,
-                    fontWeight: FontWeight.w800,
-                    color: h
-                        ? const Color(0xFFF59E0B)
-                        : AppColors.textPrimary)),
-          ]);
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Expanded(
+        child: Text(
+          l,
+          style: TextStyle(
+            fontSize: h ? 14 : 13,
+            fontWeight: h ? FontWeight.w700 : FontWeight.w500,
+            color: h ? AppColors.textPrimary : AppColors.textSecondary,
+          ),
+        ),
+      ),
+      Text(
+        v,
+        style: TextStyle(
+          fontSize: h ? 17 : 13,
+          fontWeight: FontWeight.w800,
+          color: h ? const Color(0xFFF59E0B) : AppColors.textPrimary,
+        ),
+      ),
+    ],
+  );
 }
 
 // ─── CALCULATOR 3: PROPERTY TAX ───────────────────────────────────────────────
@@ -3371,19 +3972,20 @@ class _PropertyTaxCalculatorScreenState
     'Chennai': 0.09,
     'Pune': 0.14,
     'Ahmedabad': 0.08,
-    'Kolkata': 0.10
+    'Kolkata': 0.10,
   };
 
   void _calc() {
-    final v =
-        double.tryParse(_annualValueCtrl.text.replaceAll(',', ''));
+    final v = double.tryParse(_annualValueCtrl.text.replaceAll(',', ''));
     if (v == null || v <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter valid annual value')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Enter valid annual value')));
       return;
     }
     setState(() {
-      _municipalTax = v *
+      _municipalTax =
+          v *
           (_cityRates[_city] ?? 0.10) *
           (_propertyType == 'Commercial' ? 1.5 : 1.0);
       _calculated = true;
@@ -3395,242 +3997,335 @@ class _PropertyTaxCalculatorScreenState
     return '₹${v.toStringAsFixed(0)}';
   }
 
-  Widget _seg(List<String> opts, String sel, Function(String) fn, Color color) =>
-      Container(
-        decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.divider)),
-        child: Row(
-            children: opts.map((o) {
-          final isSel = o == sel;
-          return Expanded(
-              child: GestureDetector(
-                  onTap: () => fn(o),
-                  child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.all(3),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                          color: isSel ? color : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Text(o,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: isSel
-                                  ? Colors.white
-                                  : AppColors.textSecondary)))));
-        }).toList()),
-      );
+  Widget _seg(
+    List<String> opts,
+    String sel,
+    Function(String) fn,
+    Color color,
+  ) => Container(
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: AppColors.divider),
+    ),
+    child: Row(
+      children: opts.map((o) {
+        final isSel = o == sel;
+        return Expanded(
+          child: GestureDetector(
+            onTap: () => fn(o),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.all(3),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: isSel ? color : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                o,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isSel ? Colors.white : AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        backgroundColor: AppColors.surface,
-        resizeToAvoidBottomInset: true,
-        appBar: GradientAppBar(
-            title: 'Property Tax',
-            subtitle: 'Annual Municipal Tax Calculator'),
-        body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              const _BeginnerTip(
-                  term: '💡 What is Municipal Tax?',
-                  plain:
-                      'A yearly tax paid to your city (BMC, BBMP etc.) for owning a property — used for roads, drainage, garbage collection.'),
+      backgroundColor: AppColors.surface,
+      resizeToAvoidBottomInset: true,
+      appBar: GradientAppBar(
+        title: 'Property Tax',
+        subtitle: 'Annual Municipal Tax Calculator',
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            const _BeginnerTip(
+              term: '💡 What is Municipal Tax?',
+              plain:
+                  'A yearly tax paid to your city (BMC, BBMP etc.) for owning a property — used for roads, drainage, garbage collection.',
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Property Details',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Your City',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.divider),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _city,
+                        isExpanded: true,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        items: _cityRates.keys
+                            .map(
+                              (c) => DropdownMenuItem<String>(
+                                value: c,
+                                child: Text(c),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() {
+                          _city = v!;
+                          _calculated = false;
+                        }),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Property Type',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _seg(
+                    ['Residential', 'Commercial'],
+                    _propertyType,
+                    (v) => setState(() {
+                      _propertyType = v;
+                      _calculated = false;
+                    }),
+                    const Color(0xFF8B5CF6),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Annual Rateable Value (₹)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '= Monthly rent × 12',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _annualValueCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'e.g. 120000',
+                      prefixText: '₹ ',
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: AppColors.divider),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: AppColors.divider),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: Color(0xFF8B5CF6),
+                          width: 1.5,
+                        ),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _calc,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF8B5CF6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Calculate Annual Tax →',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_calculated) ...[
               const SizedBox(height: 14),
               Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.divider)),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF8B5CF6).withOpacity(0.12),
+                      const Color(0xFF8B5CF6).withOpacity(0.04),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFF8B5CF6).withOpacity(0.4),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    const Text(
+                      'Estimated Annual Property Tax',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _fmt(_municipalTax),
+                      style: const TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF8B5CF6),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Per year · $_propertyType · $_city',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        const Text('Property Details',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                                color: AppColors.textPrimary)),
-                        const SizedBox(height: 16),
-                        const Text('Your City',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 6),
-                        Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppColors.divider)),
-                            child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                    value: _city,
-                                    isExpanded: true,
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.textPrimary,
-                                        fontWeight: FontWeight.w600),
-                                    items: _cityRates.keys
-                                        .map((c) => DropdownMenuItem<String>(
-                                            value: c, child: Text(c)))
-                                        .toList(),
-                                    onChanged: (v) => setState(() {
-                                          _city = v!;
-                                          _calculated = false;
-                                        })))),
-                        const SizedBox(height: 12),
-                        const Text('Property Type',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 8),
-                        _seg(
-                            ['Residential', 'Commercial'],
-                            _propertyType,
-                            (v) => setState(() {
-                                  _propertyType = v;
-                                  _calculated = false;
-                                }),
-                            const Color(0xFF8B5CF6)),
-                        const SizedBox(height: 12),
-                        const Text('Annual Rateable Value (₹)',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 4),
-                        const Text('= Monthly rent × 12',
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(height: 6),
-                        TextField(
-                            controller: _annualValueCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary),
-                            decoration: InputDecoration(
-                                hintText: 'e.g. 120000',
-                                prefixText: '₹ ',
-                                filled: true,
-                                fillColor: AppColors.surface,
-                                border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.divider)),
-                                enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.divider)),
-                                focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: Color(0xFF8B5CF6),
-                                        width: 1.5)),
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 12))),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                                onPressed: _calc,
-                                style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF8B5CF6),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 16),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(14))),
-                                child: const Text(
-                                    'Calculate Annual Tax →',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15)))),
-                      ])),
-              if (_calculated) ...[
-                const SizedBox(height: 14),
-                Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [
-                          const Color(0xFF8B5CF6).withOpacity(0.12),
-                          const Color(0xFF8B5CF6).withOpacity(0.04)
-                        ]),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: const Color(0xFF8B5CF6).withOpacity(0.4))),
-                    child: Column(children: [
-                      const Text('Estimated Annual Property Tax',
-                          style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textSecondary)),
-                      const SizedBox(height: 8),
-                      Text(_fmt(_municipalTax),
-                          style: const TextStyle(
-                              fontSize: 36,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF8B5CF6))),
-                      const SizedBox(height: 4),
-                      Text('Per year · $_propertyType · $_city',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary)),
-                      const SizedBox(height: 14),
-                      Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        Column(
                           children: [
-                            Column(children: [
-                              Text(_fmt(_municipalTax / 12),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 16,
-                                      color: AppColors.textPrimary)),
-                              const Text('Monthly',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textSecondary))
-                            ]),
-                            Column(children: [
-                              Text(_fmt(_municipalTax / 4),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 16,
-                                      color: AppColors.textPrimary)),
-                              const Text('Quarterly',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textSecondary))
-                            ]),
-                          ]),
-                      const SizedBox(height: 12),
-                      Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.6),
-                              borderRadius: BorderRadius.circular(8)),
-                          child: const Text(
-                              '⚠️ Estimate only. Contact your local municipal corporation for the official amount.',
-                              textAlign: TextAlign.center,
+                            Text(
+                              _fmt(_municipalTax / 12),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const Text(
+                              'Monthly',
                               style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textSecondary,
-                                  height: 1.4))),
-                    ])),
-              ],
-              const SizedBox(height: 80),
-            ])));
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Column(
+                          children: [
+                            Text(
+                              _fmt(_municipalTax / 4),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const Text(
+                              'Quarterly',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        '⚠️ Estimate only. Contact your local municipal corporation for the official amount.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 80),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -3645,7 +4340,6 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile _profile = UserProfile();
   bool _loading = true;
-  int _secretTapCount = 0;
 
   @override
   void initState() {
@@ -3659,58 +4353,71 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (profile.email.isEmpty && firebaseUser?.email != null) {
       await ProfileRepository.update({'email': firebaseUser!.email!});
       final updated = await ProfileRepository.load();
-      if (mounted) setState(() { _profile = updated; _loading = false; });
+      if (mounted)
+        setState(() {
+          _profile = updated;
+          _loading = false;
+        });
     } else {
-      if (mounted) setState(() { _profile = profile; _loading = false; });
+      if (mounted)
+        setState(() {
+          _profile = profile;
+          _loading = false;
+        });
     }
   }
 
   Future<void> _pickPhoto() async {
     final picker = ImagePicker();
     final picked = await showDialog<XFile?>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-              title: const Text('Select Photo'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.male_rounded, color: Colors.blue),
-                    title: const Text('Male Avatar'),
-                    onTap: () => Navigator.pop(ctx, XFile('assets/male_avatar.png')),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.female_rounded, color: Colors.pink),
-                    title: const Text('Female Avatar'),
-                    onTap: () => Navigator.pop(ctx, XFile('assets/female_avatar.png')),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.photo_library_rounded),
-                    title: const Text('Gallery'),
-                    onTap: () async {
-                      final img = await picker.pickImage(
-                          source: ImageSource.gallery,
-                          maxWidth: 512,
-                          maxHeight: 512,
-                          imageQuality: 85);
-                      if (ctx.mounted) Navigator.pop(ctx, img);
-                    },
-                  ),
-                ],
-              ),
-            ));
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Select Photo'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.male_rounded, color: Colors.blue),
+              title: const Text('Male Avatar'),
+              onTap: () => Navigator.pop(ctx, XFile('assets/male_avatar.png')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.female_rounded, color: Colors.pink),
+              title: const Text('Female Avatar'),
+              onTap: () =>
+                  Navigator.pop(ctx, XFile('assets/female_avatar.png')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: const Text('Gallery'),
+              onTap: () async {
+                final img = await picker.pickImage(
+                  source: ImageSource.gallery,
+                  maxWidth: 512,
+                  maxHeight: 512,
+                  imageQuality: 85,
+                );
+                if (ctx.mounted) Navigator.pop(ctx, img);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
 
     if (picked == null) return;
-    final updated =
-        await ProfileRepository.update({'profilePhotoPath': picked.path});
+    final updated = await ProfileRepository.update({
+      'profilePhotoPath': picked.path,
+    });
     if (mounted) setState(() => _profile = updated);
   }
 
   // ── UPDATED: wires the toggle to SchemeNotificationService ───────────────
   Future<void> _toggleNotifications(bool value) async {
     // 1. Persist the preference first
-    final updated =
-        await ProfileRepository.update({'notificationsEnabled': value});
+    final updated = await ProfileRepository.update({
+      'notificationsEnabled': value,
+    });
     if (mounted) setState(() => _profile = updated);
 
     // 2. Act on the notification service (no-op on web)
@@ -3729,25 +4436,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Log Out',
-            style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary)),
-        content: const Text('Are you sure you want to log out?',
-            style: TextStyle(color: AppColors.textSecondary)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Log Out',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        content: const Text(
+          'Are you sure you want to log out?',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel',
-                  style: TextStyle(color: AppColors.textSecondary))),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Log Out',
-                  style: TextStyle(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.w700))),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Log Out',
+              style: TextStyle(
+                color: AppColors.error,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -3767,8 +4485,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading)
-      return const Scaffold(
-          body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -3780,37 +4497,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Container(
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
-                    colors: [AppColors.navy, Color(0xFF1B3B6F)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight),
+                  colors: [AppColors.navy, Color(0xFF1B3B6F)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
                 borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(32),
-                    bottomRight: Radius.circular(32)),
+                  bottomLeft: Radius.circular(32),
+                  bottomRight: Radius.circular(32),
+                ),
               ),
               child: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-                  child: Column(children: [
-                    GestureDetector(
-                      onTap: _pickPhoto,
-                      child: Stack(children: [
-                        Container(
-                          width: 100,
-                          height: 100,
-                          decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border:
-                                  Border.all(color: Colors.white, width: 3),
-                              boxShadow: [
-                                BoxShadow(
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        onTap: _pickPhoto,
+                        child: Stack(
+                          children: [
+                            Container(
+                              width: 100,
+                              height: 100,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 3,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
                                     color: AppColors.gold.withOpacity(0.35),
                                     blurRadius: 16,
-                                    offset: const Offset(0, 6))
-                              ]),
-                          child: ClipOval(
-                            child: (kIsWeb)
-                                ? Container(color: AppColors.gold)
-                                : (_profile.profilePhotoPath.startsWith('assets/'))
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: ClipOval(
+                                child: (kIsWeb)
+                                    ? Container(color: AppColors.gold)
+                                    : (_profile.profilePhotoPath.startsWith(
+                                        'assets/',
+                                      ))
                                     ? Image.asset(
                                         _profile.profilePhotoPath,
                                         fit: BoxFit.cover,
@@ -3818,67 +4545,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         height: 100,
                                       )
                                     : (_profile.profilePhotoPath.isNotEmpty &&
-                                            File(_profile.profilePhotoPath)
-                                                .existsSync())
-                                        ? Image.file(
-                                            File(_profile.profilePhotoPath),
-                                            fit: BoxFit.cover,
-                                            width: 100,
-                                            height: 100,
-                                            errorBuilder: (ctx, err, stack) =>
-                                                Container(color: AppColors.gold))
-                                        : Container(
-                                            color: AppColors.gold.withOpacity(0.85),
-                                            child: _profile.fullName.isNotEmpty
-                                                ? Center(
-                                                    child: Text(
-                                                        _profile.fullName
-                                                            .substring(0, 1)
-                                                            .toUpperCase(),
-                                                        style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 36,
-                                                            fontWeight:
-                                                                FontWeight.w800)))
-                                                : const Icon(Icons.person_rounded,
-                                                    size: 50, color: Colors.white),
-                                          ),
-                          ),
-                        ),
-                        Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: Container(
+                                          File(
+                                            _profile.profilePhotoPath,
+                                          ).existsSync())
+                                    ? Image.file(
+                                        File(_profile.profilePhotoPath),
+                                        fit: BoxFit.cover,
+                                        width: 100,
+                                        height: 100,
+                                        errorBuilder: (ctx, err, stack) =>
+                                            Container(color: AppColors.gold),
+                                      )
+                                    : Container(
+                                        color: AppColors.gold.withOpacity(0.85),
+                                        child: _profile.fullName.isNotEmpty
+                                            ? Center(
+                                                child: Text(
+                                                  _profile.fullName
+                                                      .substring(0, 1)
+                                                      .toUpperCase(),
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 36,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              )
+                                            : const Icon(
+                                                Icons.person_rounded,
+                                                size: 50,
+                                                color: Colors.white,
+                                              ),
+                                      ),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: Container(
                                 width: 30,
                                 height: 30,
                                 decoration: BoxDecoration(
-                                    color: AppColors.teal,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: Colors.white, width: 2)),
-                                child: const Icon(Icons.camera_alt_rounded,
-                                    size: 15, color: Colors.white))),
-                      ]),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
+                                  color: AppColors.teal,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
                         _profile.fullName.isNotEmpty
                             ? _profile.fullName
                             : 'Tap to set name',
                         style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
                         _profile.email.isNotEmpty
                             ? _profile.email
                             : 'No email set',
                         style: TextStyle(
-                            color: Colors.white.withOpacity(0.6),
-                            fontSize: 13)),
-                    const SizedBox(height: 20),
-                    /* Container(
+                          color: Colors.white.withOpacity(0.6),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      /* Container(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       decoration: BoxDecoration(
                           color: Colors.white.withOpacity(0.1),
@@ -3896,7 +4643,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             _stat('ITRs Filed', '${_profile.itrsFiledCount}'),
                           ]),
                     ), */
-                  ]),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -3905,92 +4653,102 @@ class _ProfileScreenState extends State<ProfileScreen> {
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
             sliver: SliverToBoxAdapter(
               child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _menuCard([
-                      _MenuItem(
-                          icon: Icons.badge_rounded,
-                          iconColor: const Color(0xFF3B82F6),
-                          title: 'Personal Details',
-                          subtitle: 'Name, DOB, PAN & Aadhaar',
-                          onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => PersonalDetailsScreen(
-                                          profile: _profile)))
-                              .then((_) => _loadProfile())),
-                      _MenuItem(
-                        icon: Icons.dark_mode_rounded,
-                        iconColor: Colors.deepPurple,
-                        title: 'Theme',
-                        subtitle: 'Switch between Dark & Light mode',
-                        trailing: IconButton(
-                          icon: Icon(
-                            Theme.of(context).brightness == Brightness.dark
-                                ? Icons.light_mode_rounded
-                                : Icons.dark_mode_rounded,
-                            color: AppColors.teal,
-                          ),
-                          onPressed: () {
-                            // Access the onThemeToggle from TaxApp
-                            (context.findAncestorWidgetOfExactType<TaxApp>()
-                                    as TaxApp)
-                                .onThemeToggle();
-                          },
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _menuCard([
+                    _MenuItem(
+                      icon: Icons.badge_rounded,
+                      iconColor: const Color(0xFF3B82F6),
+                      title: 'Personal Details',
+                      subtitle: 'Name, email, phone & gender',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              PersonalDetailsScreen(profile: _profile),
                         ),
-                      ),
-                    ]),
-                    const SizedBox(height: 14),
-                    _menuCard([
-                      _MenuItem(
-                        icon: Icons.notifications_rounded,
-                        iconColor: AppColors.warning,
-                        title: 'Notifications',
-                        subtitle: 'Deadline alerts & reminders',
-                        trailing: Switch(
-                            value: _profile.notificationsEnabled,
-                            onChanged: _toggleNotifications,
-                            activeColor: AppColors.teal,
-                            activeTrackColor:
-                                AppColors.teal.withOpacity(0.25),
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap),
-                      ),
-                    ]),
-                    const SizedBox(height: 24),
-                    GestureDetector(
-                      onTap: _logout,
-                      child: Container(
-                        width: double.infinity,
-                        padding:
-                            const EdgeInsets.symmetric(vertical: 16),
-                        decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                                color: AppColors.error.withOpacity(0.3)),
-                            boxShadow: [
-                              BoxShadow(
-                                  color: Colors.black.withOpacity(0.03),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2))
-                            ]),
-                        child: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.logout_rounded,
-                                  color: AppColors.error, size: 20),
-                              SizedBox(width: 10),
-                              Text('Log Out',
-                                  style: TextStyle(
-                                      color: AppColors.error,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 15)),
-                            ]),
+                      ).then((_) => _loadProfile()),
+                    ),
+                    _MenuItem(
+                      icon: Icons.dark_mode_rounded,
+                      iconColor: Colors.deepPurple,
+                      title: 'Theme',
+                      subtitle: 'Switch between Dark & Light mode',
+                      trailing: IconButton(
+                        icon: Icon(
+                          Theme.of(context).brightness == Brightness.dark
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                          color: AppColors.teal,
+                        ),
+                        onPressed: () {
+                          // Access the onThemeToggle from TaxApp
+                          (context.findAncestorWidgetOfExactType<TaxApp>()
+                                  as TaxApp)
+                              .onThemeToggle();
+                        },
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    /* GestureDetector(
+                  ]),
+                  const SizedBox(height: 14),
+                  _menuCard([
+                    _MenuItem(
+                      icon: Icons.notifications_rounded,
+                      iconColor: AppColors.warning,
+                      title: 'Notifications',
+                      subtitle: 'Deadline alerts & reminders',
+                      trailing: Switch(
+                        value: _profile.notificationsEnabled,
+                        onChanged: _toggleNotifications,
+                        activeColor: AppColors.teal,
+                        activeTrackColor: AppColors.teal.withOpacity(0.25),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 24),
+                  GestureDetector(
+                    onTap: _logout,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.error.withOpacity(0.3),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.03),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.logout_rounded,
+                            color: AppColors.error,
+                            size: 20,
+                          ),
+                          SizedBox(width: 10),
+                          Text(
+                            'Log Out',
+                            style: TextStyle(
+                              color: AppColors.error,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  /* GestureDetector(
                       onTap: () {
                         setState(() => _secretTapCount++);
                         if (_secretTapCount == 5) {
@@ -4011,15 +4769,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       fontSize: 11,
                                       color: AppColors.textSecondary)))),
                     ), */
-                    const Center(
-                        child: Padding(
-                            padding: EdgeInsets.all(16.0),
-                            child: Text(
-                                'TaxEasy India · v2.5.1 · Budget 2025',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary)))),
-                  ]),
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16.0),
+                      child: Text(
+                        'TaxEasy India · v2.5.1 · Budget 2025',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -4027,17 +4790,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _stat(String label, String value) => Column(children: [
-        Text(value,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w800)),
-        const SizedBox(height: 3),
-        Text(label,
-            style: TextStyle(
-                color: Colors.white.withOpacity(0.55), fontSize: 11)),
-      ]);
+  Widget _stat(String label, String value) => Column(
+    children: [
+      Text(
+        value,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 3),
+      Text(
+        label,
+        style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 11),
+      ),
+    ],
+  );
 
   Widget _dividerLine() =>
       Container(width: 1, height: 30, color: Colors.white.withOpacity(0.2));
@@ -4045,68 +4814,93 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _menuCard(List<_MenuItem> items) {
     return Container(
       decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.divider),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withOpacity(0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 2))
-          ]),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
       child: Column(
-          children: items.asMap().entries.map((e) {
-        final i = e.key;
-        final item = e.value;
-        final isLast = i == items.length - 1;
-        return Column(children: [
-          Material(
-              color: Colors.transparent,
-              child: InkWell(
+        children: items.asMap().entries.map((e) {
+          final i = e.key;
+          final item = e.value;
+          final isLast = i == items.length - 1;
+          return Column(
+            children: [
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
                   onTap: item.onTap,
                   borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(i == 0 ? 16 : 0),
-                      bottom: Radius.circular(isLast ? 16 : 0)),
+                    top: Radius.circular(i == 0 ? 16 : 0),
+                    bottom: Radius.circular(isLast ? 16 : 0),
+                  ),
                   child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                      child: Row(children: [
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
                         Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                                color:
-                                    item.iconColor.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(12)),
-                            child: Icon(item.icon,
-                                color: item.iconColor, size: 21)),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: item.iconColor.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            item.icon,
+                            color: item.iconColor,
+                            size: 21,
+                          ),
+                        ),
                         const SizedBox(width: 14),
                         Expanded(
-                            child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                              Text(item.title,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                      color: AppColors.textPrimary)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
                               const SizedBox(height: 2),
-                              Text(item.subtitle,
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textSecondary)),
-                            ])),
+                              Text(
+                                item.subtitle,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         item.trailing ??
-                            const Icon(Icons.arrow_forward_ios_rounded,
-                                size: 14,
-                                color: AppColors.textSecondary),
-                      ])))),
-          if (!isLast)
-            const Divider(
-                height: 1, indent: 72, color: AppColors.divider),
-        ]);
-      }).toList()),
+                            const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!isLast)
+                const Divider(height: 1, indent: 72, color: AppColors.divider),
+            ],
+          );
+        }).toList(),
+      ),
     );
   }
 }
@@ -4117,13 +4911,14 @@ class _MenuItem {
   final String title, subtitle;
   final VoidCallback? onTap;
   final Widget? trailing;
-  const _MenuItem(
-      {required this.icon,
-      required this.iconColor,
-      required this.title,
-      required this.subtitle,
-      this.onTap,
-      this.trailing});
+  const _MenuItem({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+    this.trailing,
+  });
 }
 
 // ─── PERSONAL DETAILS SCREEN ──────────────────────────────────────────────────
@@ -4132,17 +4927,13 @@ class PersonalDetailsScreen extends StatefulWidget {
   final UserProfile profile;
   const PersonalDetailsScreen({super.key, required this.profile});
   @override
-  State<PersonalDetailsScreen> createState() =>
-      _PersonalDetailsScreenState();
+  State<PersonalDetailsScreen> createState() => _PersonalDetailsScreenState();
 }
 
 class _PersonalDetailsScreenState extends State<PersonalDetailsScreen> {
   late final TextEditingController _nameCtrl,
       _emailCtrl,
-      _phoneCtrl,
-      _panCtrl,
-      _dobCtrl,
-      _aadhaarCtrl;
+      _phoneCtrl;
   bool _saving = false;
 
   @override
@@ -4151,9 +4942,6 @@ class _PersonalDetailsScreenState extends State<PersonalDetailsScreen> {
     _nameCtrl = TextEditingController(text: widget.profile.fullName);
     _emailCtrl = TextEditingController(text: widget.profile.email);
     _phoneCtrl = TextEditingController(text: widget.profile.phone);
-    _panCtrl = TextEditingController(text: widget.profile.pan);
-    _dobCtrl = TextEditingController(text: widget.profile.dateOfBirth);
-    _aadhaarCtrl = TextEditingController(text: widget.profile.aadhaar);
     _gender = widget.profile.gender;
   }
 
@@ -4164,40 +4952,38 @@ class _PersonalDetailsScreenState extends State<PersonalDetailsScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
-    _panCtrl.dispose();
-    _dobCtrl.dispose();
-    _aadhaarCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Full name is required')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Full name is required')));
       return;
     }
     setState(() => _saving = true);
     final avatarPath = _gender == 'Male'
         ? 'assets/male_avatar.png'
         : _gender == 'Female'
-            ? 'assets/female_avatar.png'
-            : widget.profile.profilePhotoPath;
+        ? 'assets/female_avatar.png'
+        : widget.profile.profilePhotoPath;
 
     await ProfileRepository.update({
       'fullName': _nameCtrl.text.trim(),
       'email': _emailCtrl.text.trim(),
       'phone': _phoneCtrl.text.trim(),
-      'pan': _panCtrl.text.trim().toUpperCase(),
-      'dateOfBirth': _dobCtrl.text.trim(),
-      'aadhaar': _aadhaarCtrl.text.trim(),
       'gender': _gender,
       'profilePhotoPath': avatarPath,
     });
     if (mounted) {
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
           content: Text('✅ Details saved successfully'),
-          backgroundColor: AppColors.success));
+          backgroundColor: AppColors.success,
+        ),
+      );
       Navigator.pop(context);
     }
   }
@@ -4210,156 +4996,200 @@ class _PersonalDetailsScreenState extends State<PersonalDetailsScreen> {
         subtitle: 'Your info is stored securely on device',
         actions: [
           GestureDetector(
-              onTap: _saving ? null : _save,
-              child: Container(
-                  margin: const EdgeInsets.only(right: 4),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                      color: AppColors.teal,
-                      borderRadius: BorderRadius.circular(10)),
-                  child: _saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white))
-                      : const Text('Save',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13))))
+            onTap: _saving ? null : _save,
+            child: Container(
+              margin: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.teal,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: _saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Save',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+            ),
+          ),
         ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _section('Basic Info', [
-            _formField('Full Name *', _nameCtrl, Icons.person_rounded,
-                hint: 'e.g. Dnyaneshwari More'),
-            _formField('Email Address', _emailCtrl, Icons.email_rounded,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _section('Basic Info', [
+              _formField(
+                'Full Name *',
+                _nameCtrl,
+                Icons.person_rounded,
+                hint: 'e.g. Dnyaneshwari More',
+              ),
+              _formField(
+                'Email Address',
+                _emailCtrl,
+                Icons.email_rounded,
                 hint: 'your@email.com',
-                inputType: TextInputType.emailAddress),
-            _formField('Mobile Number', _phoneCtrl, Icons.phone_rounded,
+                inputType: TextInputType.emailAddress,
+              ),
+              _formField(
+                'Mobile Number',
+                _phoneCtrl,
+                Icons.phone_rounded,
                 hint: '10-digit mobile number',
-                inputType: TextInputType.phone)
-          ]),
-          const SizedBox(height: 16),
-          _section('Gender', [
-            Row(
-              children: [
-                _genderOption('Male', Icons.male_rounded, Colors.blue),
-                const SizedBox(width: 12),
-                _genderOption('Female', Icons.female_rounded, Colors.pink),
-              ],
-            ),
-          ]),
-          const SizedBox(height: 16),
-          _section('Tax Identifiers', [
-            _formField('PAN Number', _panCtrl, Icons.credit_card_rounded,
-                hint: 'e.g. ABCDE1234F',
-                caps: TextCapitalization.characters),
-            _formField('Date of Birth', _dobCtrl, Icons.cake_rounded,
-                hint: 'DD/MM/YYYY'),
-            _formField('Aadhaar (last 4 digits)', _aadhaarCtrl,
-                Icons.fingerprint_rounded,
-                hint: 'e.g. 1234',
-                inputType: TextInputType.number,
-                maxLength: 4)
-          ]),
-          const SizedBox(height: 16),
-          Container(
+                inputType: TextInputType.phone,
+              ),
+            ]),
+            const SizedBox(height: 16),
+            _section('Gender', [
+              Row(
+                children: [
+                  _genderOption('Male', Icons.male_rounded, Colors.blue),
+                  const SizedBox(width: 12),
+                  _genderOption('Female', Icons.female_rounded, Colors.pink),
+                ],
+              ),
+            ]),
+            const SizedBox(height: 16),
+            Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.07),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: AppColors.success.withOpacity(0.2))),
-              child: const Row(children: [
-                Icon(Icons.lock_rounded, color: AppColors.success, size: 18),
-                SizedBox(width: 10),
-                Expanded(
+                color: AppColors.success.withOpacity(0.07),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.success.withOpacity(0.2)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.lock_rounded, color: AppColors.success, size: 18),
+                  SizedBox(width: 10),
+                  Expanded(
                     child: Text(
-                        'Your data is stored locally on this device only. No data is sent to any server.',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                            height: 1.4)))
-              ])),
-          const SizedBox(height: 80),
-        ]),
+                      'Your data is stored locally on this device only. No data is sent to any server.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 80),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _section(String title, List<Widget> fields) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title,
-            style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-                letterSpacing: 0.5)),
-        const SizedBox(height: 10),
-        Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.divider)),
-            child: Column(
-                children: fields
-                    .asMap()
-                    .entries
-                    .map((e) => Padding(
-                        padding: EdgeInsets.only(top: e.key > 0 ? 14 : 0),
-                        child: e.value))
-                    .toList())),
-      ]);
+  Widget _section(String title, List<Widget> fields) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textSecondary,
+          letterSpacing: 0.5,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.divider),
+        ),
+        child: Column(
+          children: fields
+              .asMap()
+              .entries
+              .map(
+                (e) => Padding(
+                  padding: EdgeInsets.only(top: e.key > 0 ? 14 : 0),
+                  child: e.value,
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    ],
+  );
 
-  Widget _formField(String label, TextEditingController ctrl, IconData icon,
-          {String? hint,
-          TextInputType? inputType,
-          TextCapitalization caps = TextCapitalization.words,
-          int? maxLength}) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
-            style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary)),
-        const SizedBox(height: 6),
-        TextField(
-            controller: ctrl,
-            keyboardType: inputType,
-            textCapitalization: caps,
-            maxLength: maxLength,
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary),
-            decoration: InputDecoration(
-                hintText: hint,
-                hintStyle: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 13),
-                prefixIcon:
-                    Icon(icon, color: AppColors.textSecondary, size: 18),
-                filled: true,
-                fillColor: AppColors.surface,
-                counterText: '',
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.divider)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.divider)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                        color: AppColors.navy, width: 1.5)),
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12))),
-      ]);
+  Widget _formField(
+    String label,
+    TextEditingController ctrl,
+    IconData icon, {
+    String? hint,
+    TextInputType? inputType,
+    TextCapitalization caps = TextCapitalization.words,
+    int? maxLength,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: 6),
+      TextField(
+        controller: ctrl,
+        keyboardType: inputType,
+        textCapitalization: caps,
+        maxLength: maxLength,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textPrimary,
+        ),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 13,
+          ),
+          prefixIcon: Icon(icon, color: AppColors.textSecondary, size: 18),
+          filled: true,
+          fillColor: AppColors.surface,
+          counterText: '',
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.divider),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.divider),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.navy, width: 1.5),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _genderOption(String label, IconData icon, Color color) {
     final isSelected = _gender == label;

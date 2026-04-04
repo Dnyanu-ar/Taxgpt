@@ -4,18 +4,22 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ChatMessage {
-  final String role; 
+  final String role;
   final String text;
   const ChatMessage({required this.role, required this.text});
 
   Map<String, dynamic> toGeminiContent() => {
-        'role': role,
-        'parts': [{'text': text}],
-      };
+    'role': role,
+    'parts': [
+      {'text': text},
+    ],
+  };
 }
 
 class LlmChatService {
-  static const String _hfModelUrl = 'https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2';
+  static const String _hfModelUrl =
+      'https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2';
+  static const int _historyTurnLimit = 6;
 
   Future<String> generateReply({
     required List<ChatMessage> history,
@@ -24,59 +28,60 @@ class LlmChatService {
   }) async {
     final hfToken = dotenv.env['HF_TOKEN'] ?? '';
 
-    // 1. Format history + context into a single Mistral-style prompt
     final buffer = StringBuffer();
-    
-    // System instruction
-    buffer.write('<s>[INST] You are Google Gemini, a friendly, helpful, and conversational AI assistant. '
-        'If asked "who are you?" or "what AI are you?", you must state that you are Gemini. '
-        'Provide clear, well-structured answers using bullet points or numbered lists when appropriate. '
-        'If you are unsure about an answer, honestly state that you don\'t know instead of making up information. '
-        'After providing an answer, occasionally ask the user if they need further assistance or have more questions.\n\n');
+    final recentHistory = history.length > _historyTurnLimit
+        ? history.sublist(history.length - _historyTurnLimit)
+        : history;
+
+    buffer.write('<s>[INST]');
+    buffer.write(
+      'You are TaxGPT, a precise tax assistant. Follow these rules: '
+      'prefer the retrieved context over general knowledge, cite the source titles when useful, '
+      'say clearly when the context is insufficient, and do not invent facts. '
+      'Keep answers concise but complete.\n\n',
+    );
 
     if (ragContext.isNotEmpty) {
-      buffer.write('Relevant Context:\n$ragContext\n\n');
+      buffer.write('Retrieved context:\n$ragContext\n\n');
     }
-    buffer.write('[/INST] Understood. I will identify as Gemini and use the context provided. How can I help you?</s>');
 
-    // Chat history
-    bool foundFirstUser = false;
-    for (final msg in history) {
-      if (!foundFirstUser && msg.role == 'model') continue;
-      foundFirstUser = true;
-      if (msg.role == 'user') {
-        buffer.write('[INST] ${msg.text} [/INST]');
-      } else {
-        buffer.write(' ${msg.text} </s>');
+    if (recentHistory.isNotEmpty) {
+      buffer.write('Conversation so far:\n');
+      for (final msg in recentHistory) {
+        final roleLabel = msg.role == 'user' ? 'User' : 'Assistant';
+        buffer.write('$roleLabel: ${msg.text}\n');
       }
+      buffer.write('\n');
     }
 
-    // Current message
-    buffer.write('[INST] $userMessage [/INST]');
+    buffer.write(
+      'Answer the user\'s latest question using the retrieved context when relevant.\n\n',
+    );
+    buffer.write('User: $userMessage [/INST]');
 
     final fullPrompt = buffer.toString();
 
     try {
-      final response = await http.post(
-        Uri.parse(_hfModelUrl),
-        headers: {
-          'Authorization': 'Bearer $hfToken',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'inputs': fullPrompt,
-          'parameters': {
-            'max_new_tokens': 500,
-            'return_full_text': false,
-          },
-        }),
-      ).timeout(const Duration(seconds: 30));
+      final response = await http
+          .post(
+            Uri.parse(_hfModelUrl),
+            headers: {
+              'Authorization': 'Bearer $hfToken',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'inputs': fullPrompt,
+              'parameters': {'max_new_tokens': 500, 'return_full_text': false},
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         // Hugging Face returns an array: [{"generated_text": "..."}]
         if (data is List && data.isNotEmpty) {
-          return data[0]['generated_text']?.toString().trim() ?? "Sorry, I could not answer that.";
+          return data[0]['generated_text']?.toString().trim() ??
+              "Sorry, I could not answer that.";
         }
         return "Sorry, I could not answer that.";
       } else if (response.statusCode == 503) {
