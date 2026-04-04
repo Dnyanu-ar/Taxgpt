@@ -16,7 +16,11 @@ class ChatHistoryRepository {
     if (userId.trim().isEmpty || userId == 'guest') return [];
 
     try {
-      final doc = await _db.collection('chat_histories').doc(userId).get();
+      final doc = await _db
+          .collection('chat_histories')
+          .doc(userId)
+          .get()
+          .timeout(const Duration(seconds: 5));
       if (doc.exists) {
         final data = doc.data();
         final rawMessages = data?['messages'];

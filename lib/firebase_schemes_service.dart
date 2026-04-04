@@ -126,7 +126,7 @@ class FirebaseSchemesService {
           iconCode: '0xe88e',
           colorHex: '0xFF3B82F6',
           tip: 'Government-backed with 7.1% tax-free returns + 80C saving!',
-          deadline: _fyDeadline,
+          deadline: '2026-12-15',
           isActive: true,
         ),
         SchemeModel(
@@ -138,7 +138,7 @@ class FirebaseSchemesService {
           iconCode: '0xe6e1',
           colorHex: '0xFF10B981',
           tip: 'Shortest lock-in among 80C options — just 3 years.',
-          deadline: _fyDeadline,
+          deadline: '2027-01-10',
           isActive: true,
         ),
         SchemeModel(
@@ -150,7 +150,7 @@ class FirebaseSchemesService {
           iconCode: '0xe7f0',
           colorHex: '0xFFF5A623',
           tip: 'Save ₹50K EXTRA beyond the ₹1.5L 80C limit.',
-          deadline: _fyDeadline,
+          deadline: '2026-11-20',
           isActive: true,
         ),
         SchemeModel(
@@ -162,7 +162,7 @@ class FirebaseSchemesService {
           iconCode: '0xe7fc',
           colorHex: '0xFF8B5CF6',
           tip: 'Only for daughters below 10 years. 8.2% guaranteed interest!',
-          deadline: _fyDeadline,
+          deadline: '2027-03-05',
           isActive: true,
         ),
         SchemeModel(
@@ -174,7 +174,7 @@ class FirebaseSchemesService {
           iconCode: '0xe7fb',
           colorHex: '0xFF00C9A7',
           tip: 'Best for retirees aged 60+. Quarterly interest credited directly.',
-          deadline: _fyDeadline,
+          deadline: '2026-10-18',
           isActive: true,
         ),
         SchemeModel(
@@ -186,7 +186,7 @@ class FirebaseSchemesService {
           iconCode: '0xe897',
           colorHex: '0xFF0EA5E9',
           tip: 'Easiest option for beginners — open at any bank branch.',
-          deadline: _fyDeadline,
+          deadline: '2027-02-25',
           isActive: true,
         ),
         SchemeModel(
@@ -198,7 +198,7 @@ class FirebaseSchemesService {
           iconCode: '0xe3f3',
           colorHex: '0xFFEF4444',
           tip: '₹25K for self + ₹25K for senior citizen parents.',
-          deadline: _fyDeadline,
+          deadline: '2026-09-30',
           isActive: true,
         ),
       ];

@@ -254,12 +254,63 @@ class SchemesScreen extends StatefulWidget {
 
 class _SchemesScreenState extends State<SchemesScreen> {
   String _filter = 'All';
+  bool _schemeDetailsOpen = false;
   static const _filters = ['All', 'Urgent', 'Popular', 'Low Risk'];
+
+  Future<void> _showSchemeDetails(SchemeModel scheme) async {
+    if (_schemeDetailsOpen || !mounted) return;
+    setState(() => _schemeDetailsOpen = true);
+
+    Color _hexToColor(String hex) {
+      try {
+        return Color(int.parse(hex));
+      } catch (_) {
+        return const Color(0xFF0A1628);
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(scheme.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              scheme.tag,
+              style: TextStyle(
+                color: _hexToColor(scheme.tagColorHex),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(scheme.desc, style: const TextStyle(height: 1.5)),
+            const SizedBox(height: 12),
+            Text('Deadline: ${scheme.friendlyDeadline}'),
+            const SizedBox(height: 10),
+            Text('Tip:', style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(scheme.tip),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+
+    if (mounted) setState(() => _schemeDetailsOpen = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6FB),
+      backgroundColor: const Color(0xFFEEF6FF),
       appBar: _SchemesAppBar(
         onNotifTap: () async {
           await SchemeNotificationService.scheduleAll();
@@ -333,8 +384,10 @@ class _SchemesScreenState extends State<SchemesScreen> {
                 return ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
                   itemCount: schemes.length,
-                  itemBuilder: (context, i) =>
-                      _SchemeCard(scheme: schemes[i]),
+                  itemBuilder: (context, i) => _SchemeCard(
+                    scheme: schemes[i],
+                    onLearnMore: () => _showSchemeDetails(schemes[i]),
+                  ),
                 );
               },
             ),
@@ -365,8 +418,9 @@ class _SchemesScreenState extends State<SchemesScreen> {
   List<SchemeModel> _getEmergencyFallback() {
     // Static fallback — never shows blank screen
     final now = DateTime.now();
-    final deadline =
-        now.isAfter(DateTime(now.year, 3, 31)) ? '${now.year + 1}-03-31' : '${now.year}-03-31';
+    final deadline = now.isAfter(DateTime(now.year, 6, 30))
+        ? '${now.year + 1}-12-31'
+        : '${now.year}-12-31';
     return [
       SchemeModel(
         id: 'ppf', title: 'PPF – Public Provident Fund',
@@ -386,7 +440,8 @@ class _SchemesScreenState extends State<SchemesScreen> {
 
 class _SchemeCard extends StatelessWidget {
   final SchemeModel scheme;
-  const _SchemeCard({required this.scheme});
+  final VoidCallback onLearnMore;
+  const _SchemeCard({required this.scheme, required this.onLearnMore});
 
   Color _color(String hex) {
     try { return Color(int.parse(hex)); } catch (_) { return const Color(0xFF3B82F6); }
@@ -528,10 +583,8 @@ class _SchemeCard extends StatelessWidget {
                 // ── Actions ────────────────────────────────────────────
                 const SizedBox(height: 10),
                 Row(children: [
-                  _ActionButton(label: 'Invest Now', color: color, onTap: () {}),
-                  const SizedBox(width: 12),
                   GestureDetector(
-                    onTap: () {},
+                    onTap: onLearnMore,
                     child: Text(
                       'Learn More →',
                       style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),

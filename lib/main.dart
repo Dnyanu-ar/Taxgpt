@@ -937,7 +937,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final auditDays = _calendarDaysUntil(DateTime(2026, 10, 15));
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: const Color(0xFFEFF7FF),
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -2578,7 +2578,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: const Color(0xFFF0FFF4),
         resizeToAvoidBottomInset: true,
         appBar: GradientAppBar(
           title: 'Tax Assistant',
@@ -2925,7 +2925,7 @@ class CalculatorsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: const Color(0xFFFFFBF0),
       appBar: GradientAppBar(
         title: 'Tax Calculators',
         subtitle: 'Tap any calculator to get started',
@@ -3110,7 +3110,7 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
   final _deductionCtrl = TextEditingController(text: '150000');
   final _hraCtrl = TextEditingController(text: '0');
   final _npsCtrl = TextEditingController(text: '0');
-  double _oldTax = 0, _newTax = 0;
+  double _tax = 0;
   bool _calculated = false;
 
   @override
@@ -3122,38 +3122,19 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
     super.dispose();
   }
 
-  double _calcOldRegime(double income) {
-    final ded = min(double.tryParse(_deductionCtrl.text) ?? 0, 150000.0);
-    final hra = double.tryParse(_hraCtrl.text) ?? 0;
-    final nps = min(double.tryParse(_npsCtrl.text) ?? 0, 50000.0);
-    final taxable = max(0.0, income - ded - nps - hra - 50000);
-    double tax = taxable <= 250000
+  double _calcTax(double income) {
+    final taxable = max(0.0, income);
+    double tax = taxable <= 300000
         ? 0
-        : taxable <= 500000
-        ? (taxable - 250000) * 0.05
-        : taxable <= 1000000
-        ? 12500 + (taxable - 500000) * 0.20
-        : 112500 + (taxable - 1000000) * 0.30;
-    if (taxable <= 500000) tax = 0;
-    return tax * 1.04;
-  }
-
-  double _calcNewRegime(double income) {
-    final taxable = max(0.0, income - 75000);
-    double tax = taxable <= 400000
-        ? 0
-        : taxable <= 800000
-        ? (taxable - 400000) * 0.05
+        : taxable <= 600000
+        ? (taxable - 300000) * 0.05
+        : taxable <= 900000
+        ? 15000 + (taxable - 600000) * 0.10
         : taxable <= 1200000
-        ? 20000 + (taxable - 800000) * 0.10
-        : taxable <= 1600000
-        ? 60000 + (taxable - 1200000) * 0.15
-        : taxable <= 2000000
-        ? 120000 + (taxable - 1600000) * 0.20
-        : taxable <= 2400000
-        ? 200000 + (taxable - 2000000) * 0.25
-        : 300000 + (taxable - 2400000) * 0.30;
-    if (taxable <= 1200000) tax = 0;
+        ? 45000 + (taxable - 900000) * 0.15
+        : taxable <= 1500000
+        ? 90000 + (taxable - 1200000) * 0.20
+        : 150000 + (taxable - 1500000) * 0.30;
     return tax * 1.04;
   }
 
@@ -3166,8 +3147,7 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
       return;
     }
     setState(() {
-      _oldTax = _calcOldRegime(income);
-      _newTax = _calcNewRegime(income);
+      _tax = _calcTax(income);
       _calculated = true;
     });
   }
@@ -3181,14 +3161,12 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final better = _newTax <= _oldTax ? 'New Regime' : 'Old Regime';
-    final saving = (_oldTax - _newTax).abs();
     return Scaffold(
       backgroundColor: AppColors.surface,
       resizeToAvoidBottomInset: true,
       appBar: GradientAppBar(
         title: 'Income Tax Calculator',
-        subtitle: 'Budget 2025 · New & Old Regime',
+        subtitle: 'Budget 2025 · New Tax Regime',
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -3267,79 +3245,40 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
             if (_calculated) ...[
               const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.all(16),
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.teal.withOpacity(0.15),
-                      AppColors.teal.withOpacity(0.05),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.teal.withOpacity(0.35)),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.divider),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: AppColors.teal.withOpacity(0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.thumb_up_rounded,
-                        color: AppColors.teal,
-                        size: 22,
+                    const Text(
+                      'Estimated Tax',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$better saves you more! 🎉',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'You save ${_fmt(saving)} by choosing $better',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 12),
+                    Text(
+                      _fmt(_tax),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.navy,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Calculated using the new tax regime slab rates + 4% cess.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _regimeCard(
-                      'Old Regime',
-                      _oldTax,
-                      const Color(0xFF3B82F6),
-                      _oldTax <= _newTax,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _regimeCard(
-                      'New Regime\n(Budget 2025)',
-                      _newTax,
-                      AppColors.teal,
-                      _newTax < _oldTax,
-                    ),
-                  ),
-                ],
               ),
             ],
             const SizedBox(height: 80),
@@ -3399,71 +3338,6 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
         ],
       );
 
-  Widget _regimeCard(
-    String regime,
-    double tax,
-    Color color,
-    bool isRecommended,
-  ) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: isRecommended ? color.withOpacity(0.08) : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: isRecommended ? color : AppColors.divider,
-        width: isRecommended ? 2 : 1,
-      ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                regime,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-            if (isRecommended)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  '✓ Best',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _fmt(tax),
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w900,
-            color: color,
-          ),
-        ),
-        const SizedBox(height: 2),
-        const Text(
-          'Tax + 4% Cess',
-          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-        ),
-      ],
-    ),
-  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3479,7 +3353,6 @@ class GSTCalculatorScreen extends StatefulWidget {
 class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
   final _amountCtrl = TextEditingController();
   String _calcType = 'Exclusive',
-      _txnType = 'Intra-State',
       _selectedCategory = 'Standard Goods (18%)';
   double _gstRate = 18;
   bool _calculated = false;
@@ -3545,15 +3418,9 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
           ? amount * _gstRate / 100
           : amount - _baseAmount;
       _totalAmount = _calcType == 'Exclusive' ? amount + _totalGST : amount;
-      if (_txnType == 'Intra-State') {
-        _cgst = _totalGST / 2;
-        _sgst = _totalGST / 2;
-        _igst = 0;
-      } else {
-        _cgst = 0;
-        _sgst = 0;
-        _igst = _totalGST;
-      }
+      _cgst = _totalGST / 2;
+      _sgst = _totalGST / 2;
+      _igst = 0;
       _calculated = true;
     });
   }
@@ -3811,25 +3678,6 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
                     }),
                     const Color(0xFFF59E0B),
                   ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Transaction Type',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _seg(
-                    ['Intra-State', 'Inter-State'],
-                    _txnType,
-                    (v) => setState(() {
-                      _txnType = v;
-                      _calculated = false;
-                    }),
-                    const Color(0xFFF59E0B),
-                  ),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -3890,24 +3738,17 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
                     const SizedBox(height: 16),
                     _row('Price Before GST', _fmt(_baseAmount), false),
                     const Divider(height: 20, color: AppColors.divider),
-                    if (_txnType == 'Intra-State') ...[
-                      _row(
-                        'CGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
-                        _fmt(_cgst),
-                        false,
-                      ),
-                      const SizedBox(height: 8),
-                      _row(
-                        'SGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
-                        _fmt(_sgst),
-                        false,
-                      ),
-                    ] else
-                      _row(
-                        'IGST (${_gstRate.toStringAsFixed(0)}%)',
-                        _fmt(_igst),
-                        false,
-                      ),
+                    _row(
+                      'CGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
+                      _fmt(_cgst),
+                      false,
+                    ),
+                    const SizedBox(height: 8),
+                    _row(
+                      'SGST (${(_gstRate / 2).toStringAsFixed(1)}%)',
+                      _fmt(_sgst),
+                      false,
+                    ),
                     const Divider(height: 20, color: AppColors.divider),
                     _row('Total GST', _fmt(_totalGST), false),
                     const SizedBox(height: 4),
@@ -4490,7 +4331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F172A) : AppColors.surface,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8F0FF),
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
