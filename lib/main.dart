@@ -1121,256 +1121,8 @@ class _HomeScreenState extends State<HomeScreen> {
               child: _HomeTipsCarousel(controller: _tipsController),
             ),
           ),
-          const SliverToBoxAdapter(child: _EZTaxAIEcosystem()),
           const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
         ],
-      ),
-    );
-  }
-}
-
-class _EZTaxAIEcosystem extends StatelessWidget {
-  const _EZTaxAIEcosystem();
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = isDark ? Colors.white : AppColors.navy;
-
-    return Container(
-      height: 350,
-      margin: const EdgeInsets.symmetric(vertical: 20),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Outer dotted circles
-          _Circle(size: 300, dotted: true, color: color.withOpacity(0.05)),
-          _Circle(size: 220, dotted: true, color: color.withOpacity(0.1)),
-          _Circle(
-            size: 140,
-            dotted: false,
-            color: color.withOpacity(0.05),
-            gradient: true,
-          ),
-
-          // Central Hub
-          Container(
-            width: 100,
-            height: 100,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                colors: [Color(0xFF0033CC), Color(0xFF001A66)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0033CC).withOpacity(0.3),
-                  blurRadius: 20,
-                  spreadRadius: 5,
-                ),
-              ],
-            ),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.psychology_rounded,
-                  color: Colors.pinkAccent,
-                  size: 32,
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'EZTAX AI',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Orbiting elements (Approximate positions from screenshot)
-          _OrbitingNode(
-            angle: -0.5,
-            distance: 110,
-            label: 'Accounting',
-            icon: Icons.assignment_rounded,
-            iconBg: const Color(0xFFE0F2F1),
-            iconColor: Colors.brown,
-          ),
-          _OrbitingNode(
-            angle: 0.2,
-            distance: 120,
-            label: 'TDS',
-            icon: Icons.assignment_turned_in_rounded,
-            iconBg: const Color(0xFFE8F5E9),
-            iconColor: Colors.green,
-          ),
-          _OrbitingNode(
-            angle: 2.2,
-            distance: 115,
-            label: 'Compliance',
-            icon: Icons.shield_rounded,
-            iconBg: const Color(0xFFF3E5F5),
-            iconColor: Colors.blueAccent,
-          ),
-          _OrbitingNode(
-            angle: 2.8,
-            distance: 130,
-            label: 'Income Tax',
-            icon: Icons.account_balance_rounded,
-            iconBg: const Color(0xFFE8EAF6),
-            iconColor: Colors.indigo,
-          ),
-          _OrbitingNode(
-            angle: 3.5,
-            distance: 110,
-            label: 'GST',
-            icon: Icons.description_rounded,
-            iconBg: const Color(0xFFFFF3E0),
-            iconColor: Colors.orange,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Circle extends StatelessWidget {
-  final double size;
-  final bool dotted;
-  final Color color;
-  final bool gradient;
-
-  const _Circle({
-    required this.size,
-    required this.dotted,
-    required this.color,
-    this.gradient = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: dotted
-            ? Border.all(color: color, width: 1, style: BorderStyle.solid)
-            : null,
-        gradient: gradient
-            ? RadialGradient(
-                colors: [color.withOpacity(0.2), Colors.transparent],
-                stops: const [0.5, 1.0],
-              )
-            : null,
-      ),
-      child: dotted
-          ? CustomPaint(painter: _DottedCirclePainter(color: color))
-          : null,
-    );
-  }
-}
-
-class _DottedCirclePainter extends CustomPainter {
-  final Color color;
-  _DottedCirclePainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-
-    const dashWidth = 3.0;
-    const dashSpace = 4.0;
-    final radius = size.width / 2;
-    final center = Offset(size.width / 2, size.height / 2);
-
-    var currentAngle = 0.0;
-    while (currentAngle < 2 * pi) {
-      final startAngle = currentAngle;
-      final sweepAngle = dashWidth / radius;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        startAngle,
-        sweepAngle,
-        false,
-        paint,
-      );
-      currentAngle += sweepAngle + (dashSpace / radius);
-    }
-  }
-
-  @override
-  bool shouldRepaint(CustomPainter oldDelegate) => false;
-}
-
-class _OrbitingNode extends StatelessWidget {
-  final double angle;
-  final double distance;
-  final String label;
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-
-  const _OrbitingNode({
-    required this.angle,
-    required this.distance,
-    required this.label,
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Transform.translate(
-      offset: Offset(distance * cos(angle), distance * sin(angle)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.08),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Icon(icon, color: iconColor, size: 14),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: isDark ? Colors.white : AppColors.navy,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -2110,7 +1862,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   bool _loadingHistory = true;
   bool _sending = false;
-  List<Map<String, dynamic>> _messages = [];
+  List<Map<String, dynamic>> _sessionMessages = []; // Current session only
+  List<Map<String, dynamic>> _savedHistory = []; // Persistent history
 
   String _userId() => FirebaseAuth.instance.currentUser?.uid ?? 'guest';
 
@@ -2136,16 +1889,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (!mounted) return;
     setState(() {
-      _messages = history.isNotEmpty
-          ? history
-          : [
-              {
-                'role': 'bot',
-                'text':
-                    '👋 **Namaste! I\'m Gemini** — your friendly AI assistant here to help you with anything from tax and finance to general knowledge.\n\nI can help with:\n- **Income Tax** — slabs, deductions, old vs new regime\n- **ITR Filing** — which form, deadlines, documents needed\n- **General Knowledge** — Answer any question, just like Google Gemini!\n- **Capital Gains** — stocks, property, crypto tax\n- **GST & Business** — rates, filing, compliance\n\nWhat can I help you with today? 🚀',
-                'ts': DateTime.now().toIso8601String(),
-              },
-            ];
+      // Initialize session with welcome message
+      _sessionMessages = [
+        {
+          'role': 'bot',
+          'text':
+              '👋 **Namaste! I\'m Gemini** — your friendly AI assistant here to help you with anything from tax and finance to general knowledge.\n\nI can help with:\n- **Income Tax** — slabs, deductions, old vs new regime\n- **ITR Filing** — which form, deadlines, documents needed\n- **General Knowledge** — Answer any question, just like Google Gemini!\n- **Capital Gains** — stocks, property, crypto tax\n- **GST & Business** — rates, filing, compliance\n\nWhat can I help you with today? 🚀',
+          'ts': DateTime.now().toIso8601String(),
+        },
+      ];
+      // Load persistent history from Firebase
+      _savedHistory = history;
       _loadingHistory = false;
     });
 
@@ -2229,24 +1983,24 @@ class _ChatScreenState extends State<ChatScreen> {
     final userId = _userId();
     final now = DateTime.now().toIso8601String();
 
-    // Snapshot history BEFORE adding the new user message.
+    // Snapshot session history BEFORE adding the new user message.
     // We send only real turns (no 'typing' placeholders) to the API.
-    final historyForApi = _messages
+    final historyForApi = _sessionMessages
         .where((m) => m['text'] != null && (m['text'] as String).isNotEmpty)
         .map((m) => {'role': m['role'] as String, 'text': m['text'] as String})
         .toList();
 
     setState(() {
       _sending = true;
-      _messages.add({'role': 'user', 'text': text, 'ts': now});
+      _sessionMessages.add({'role': 'user', 'text': text, 'ts': now});
       // Sentinel entry — rendered as animated typing indicator, not plain text.
-      _messages.add({'role': 'bot', 'text': '__typing__', 'ts': now});
+      _sessionMessages.add({'role': 'bot', 'text': '__typing__', 'ts': now});
     });
     _controller.clear();
 
     _scrollToBottom();
 
-    final botIndex = _messages.length - 1;
+    final botIndex = _sessionMessages.length - 1;
     List<TaxChunk> retrieved = const [];
     try {
       retrieved = await _ragService.retrieve(text, topK: 7);
@@ -2288,7 +2042,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (!mounted) return;
       setState(() {
-        _messages[botIndex] = {
+        _sessionMessages[botIndex] = {
           'role': 'bot',
           'text': answerWithCitations,
           'ts': DateTime.now().toIso8601String(),
@@ -2296,25 +2050,41 @@ class _ChatScreenState extends State<ChatScreen> {
         _sending = false;
       });
       _scrollToBottom();
+      
+      // Save to persistent history
+      final cleanedSession = _sessionMessages.where((m) => m['text'] != '__typing__').toList();
       await ChatHistoryRepository.saveMessages(
         userId: userId,
-        messages: _messages.where((m) => m['text'] != '__typing__').toList(),
+        messages: cleanedSession,
       );
+      
+      // Update saved history
+      setState(() {
+        _savedHistory = cleanedSession;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         final fallback = _ragService.fallbackAnswer(text, retrieved);
-        _messages[botIndex] = {
+        _sessionMessages[botIndex] = {
           'role': 'bot',
           'text': _appendSourceCitations(fallback, retrieved),
           'ts': DateTime.now().toIso8601String(),
         };
         _sending = false;
       });
+      
+      // Save to persistent history
+      final cleanedSession = _sessionMessages.where((m) => m['text'] != '__typing__').toList();
       await ChatHistoryRepository.saveMessages(
         userId: userId,
-        messages: _messages.where((m) => m['text'] != '__typing__').toList(),
+        messages: cleanedSession,
       );
+      
+      // Update saved history
+      setState(() {
+        _savedHistory = cleanedSession;
+      });
     }
   }
 
@@ -2411,9 +2181,9 @@ class _ChatScreenState extends State<ChatScreen> {
           child: ListView.builder(
             controller: _scrollController,
             padding: const EdgeInsets.all(16),
-            itemCount: _messages.length,
+            itemCount: _sessionMessages.length,
             itemBuilder: (context, i) {
-              final msg = _messages[i];
+              final msg = _sessionMessages[i];
               final isUser = msg['role'] == 'user';
               final text = (msg['text'] ?? '').toString();
               return _ChatBubble(text: text, isUser: isUser);
@@ -2521,13 +2291,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   await ChatHistoryRepository.clear(userId: userId);
                   if (!mounted) return;
                   setState(() {
-                    _messages = [
-                      {
-                        'role': 'bot',
-                        'text': 'History cleared. Ask a new question anytime.',
-                        'ts': DateTime.now().toIso8601String(),
-                      },
-                    ];
+                    _savedHistory = [];
                   });
                 },
                 child: const Text('Clear'),
@@ -2537,37 +2301,48 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         const Divider(height: 1, color: AppColors.divider),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: _messages.length,
-            itemBuilder: (context, i) {
-              final msg = _messages[i];
-              final isUser = msg['role'] == 'user';
-              final text = (msg['text'] ?? '').toString();
-
-              // Simple timestamp hint (keeps history more useful/engaging).
-              final ts = msg['ts']?.toString();
-              return Column(
-                crossAxisAlignment: isUser
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                children: [
-                  if (ts != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        ts.substring(0, ts.length >= 16 ? 16 : ts.length),
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary.withOpacity(0.85),
-                        ),
-                      ),
+          child: _savedHistory.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No saved history yet.\nStart chatting to save conversations.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
                     ),
-                  _ChatBubble(text: text, isUser: isUser),
-                ],
-              );
-            },
-          ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _savedHistory.length,
+                  itemBuilder: (context, i) {
+                    final msg = _savedHistory[i];
+                    final isUser = msg['role'] == 'user';
+                    final text = (msg['text'] ?? '').toString();
+
+                    // Simple timestamp hint (keeps history more useful/engaging).
+                    final ts = msg['ts']?.toString();
+                    return Column(
+                      crossAxisAlignment: isUser
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.start,
+                      children: [
+                        if (ts != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              ts.substring(0, ts.length >= 16 ? 16 : ts.length),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary.withOpacity(0.85),
+                              ),
+                            ),
+                          ),
+                        _ChatBubble(text: text, isUser: isUser),
+                      ],
+                    );
+                  },
+                ),
         ),
       ],
     );
