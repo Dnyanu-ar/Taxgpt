@@ -420,7 +420,7 @@ class TaxApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'TaxEasy India',
+      title: 'Taxgpt',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
       theme: ThemeData(
@@ -528,7 +528,7 @@ class _SplashScreen extends StatelessWidget {
             CircularProgressIndicator(color: Colors.white),
             SizedBox(height: 16),
             Text(
-              'TaxEasy India',
+              'Taxgpt',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 18,
@@ -553,23 +553,20 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    ChatScreen(),
-    CalculatorsScreen(),
-    SchemesScreen(),
-    ProfileScreen(),
+  final List<Widget> _screens = [
+    const HomeScreen(),
+    const ChatScreen(),
+    const CalculatorsScreen(),
+    const SchemesScreen(),
+    const ProfileScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
-        child: KeyedSubtree(
-          key: ValueKey(_currentIndex),
-          child: _screens[_currentIndex],
-        ),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: _screens,
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
@@ -598,7 +595,7 @@ class _MainNavigationState extends State<MainNavigation> {
             NavigationDestination(
               icon: Icon(Icons.calculate_rounded),
               selectedIcon: Icon(Icons.calculate_rounded),
-              label: 'Calculators',
+              label: 'Calculator',
             ),
             NavigationDestination(
               icon: Icon(Icons.workspace_premium_outlined),
@@ -699,33 +696,18 @@ class _BeginnerTipState extends State<_BeginnerTip> {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
-  final String? actionLabel;
-  const _SectionHeader({required this.title, this.actionLabel});
+  const _SectionHeader({required this.title});
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            letterSpacing: 0.2,
-          ),
-        ),
-        if (actionLabel != null)
-          Text(
-            actionLabel!,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.teal,
-            ),
-          ),
-      ],
+    return Text(
+      title,
+      style: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+        letterSpacing: 0.2,
+      ),
     );
   }
 }
@@ -886,7 +868,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadGreetingName() async {
     final profile = await ProfileRepository.load();
     String raw = profile.fullName.trim();
-    bool isProfileIncomplete = raw.isEmpty;
 
     if (raw.isEmpty) {
       raw = 'User';
@@ -899,17 +880,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _greetingName = raw;
         _notificationsEnabled = profile.notificationsEnabled;
       });
-      if (isProfileIncomplete) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Welcome! Please complete your profile first.'),
-              duration: Duration(seconds: 4),
-              backgroundColor: AppColors.warning,
-            ),
-          );
-        });
-      }
     }
   }
 
@@ -953,9 +923,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            _greetingName == 'User'
-                                ? 'hello, Guest 👋'
-                                : 'hello, $_greetingName 👋',
+                            _greetingName.isEmpty || _greetingName == 'User'
+                                ? 'Hello, User 👋'
+                                : 'Hello, $_greetingName 👋',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Colors.white,
@@ -963,77 +933,13 @@ class _HomeScreenState extends State<HomeScreen> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Tax Year Timeline',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.72),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          const _TaxYearTimeline(),
+
                         ],
                       ),
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: -22,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: _openEfilingPortal,
-                      borderRadius: BorderRadius.circular(16),
-                      child: Ink(
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF151B26).withOpacity(0.92),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.35),
-                            width: 1.2,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.18),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                            horizontal: 20,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.open_in_new_rounded,
-                                color: Colors.white.withOpacity(0.9),
-                                size: 18,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Visit Official e-Filing Portal',
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.95),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+
               ],
             ),
           ),
@@ -1057,10 +963,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _SectionHeader(
-                    title: 'Important Deadlines',
-                    actionLabel: 'View All',
-                  ),
+                  const _SectionHeader(title: 'Important Deadlines'),
                   const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (context, c) {
@@ -1855,7 +1758,9 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _ragService = TaxRagService();
@@ -2350,6 +2255,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // required by AutomaticKeepAliveClientMixin
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -4363,40 +4269,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  /* GestureDetector(
-                      onTap: () {
-                        setState(() => _secretTapCount++);
-                        if (_secretTapCount == 5) {
-                          _secretTapCount = 0;
-                          Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      const AdminLoginScreen()));
-                        }
-                      },
-                      child: const Center(
-                          child: Padding(
-                              padding: EdgeInsets.all(16.0),
-                              child: Text(
-                                  'TaxEasy India · v2.5.1 · Budget 2025',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textSecondary)))),
-                    ), */
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(16.0),
-                      child: Text(
-                        'TaxEasy India · v2.5.1 · Budget 2025',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
+
                 ],
               ),
             ),

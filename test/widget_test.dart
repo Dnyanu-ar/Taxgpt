@@ -19,6 +19,6 @@ void main() {
     ));
 
     // Verify that our app starts.
-    expect(find.text('TaxEasy India'), findsWidgets);
+    expect(find.text('Taxgpt'), findsWidgets);
   });
 }

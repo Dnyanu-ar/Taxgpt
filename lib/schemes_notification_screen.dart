@@ -447,9 +447,14 @@ class _SchemeCard extends StatelessWidget {
     try { return Color(int.parse(hex)); } catch (_) { return const Color(0xFF3B82F6); }
   }
 
+  static const Map<String, IconData> _iconMap = {
+    '0xe88e': Icons.savings_rounded,
+    '0xe8d7': Icons.account_balance_rounded,
+    '0xe3b0': Icons.home_rounded,
+  };
+
   IconData _icon(String code) {
-    try { return IconData(int.parse(code), fontFamily: 'MaterialIcons'); }
-    catch (_) { return Icons.account_balance_rounded; }
+    return _iconMap[code] ?? Icons.account_balance_rounded;
   }
 
   @override

@@ -196,7 +196,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                     ),
                     const SizedBox(height: 20),
                     const Text(
-                      'TaxEasy India 🇮🇳',
+                      'Taxgpt 🇮🇳',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 26,
