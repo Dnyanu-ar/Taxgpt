@@ -6,7 +6,9 @@ import 'main.dart';
 import 'tax_knowledge_base.dart';
 
 class UserAuthScreen extends StatefulWidget {
-  const UserAuthScreen({super.key});
+  final VoidCallback onThemeToggle;
+
+  const UserAuthScreen({super.key, required this.onThemeToggle});
 
   @override
   State<UserAuthScreen> createState() => _UserAuthScreenState();
@@ -75,7 +77,9 @@ class _UserAuthScreenState extends State<UserAuthScreen>
         // Success — go to main app
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => const MainNavigation()),
+          MaterialPageRoute(
+            builder: (_) => MainNavigation(onThemeToggle: widget.onThemeToggle),
+          ),
         );
       } else {
         _showError(error);
@@ -131,7 +135,10 @@ class _UserAuthScreenState extends State<UserAuthScreen>
           if (!mounted) return;
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(builder: (_) => const MainNavigation()),
+            MaterialPageRoute(
+              builder: (_) =>
+                  MainNavigation(onThemeToggle: widget.onThemeToggle),
+            ),
           );
         } catch (saveError) {
           await _authService.logout();
@@ -157,8 +164,9 @@ class _UserAuthScreenState extends State<UserAuthScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isDark ? AppColors.darkBase : AppColors.surface,
       body: Column(
         children: [
           // ── Header ──────────────────────────────────────────────────────
@@ -185,7 +193,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                       width: 56,
                       height: 56,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
+                        color: Colors.white.withOpacity(0.18),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: const Icon(
@@ -216,7 +224,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                     // ── Tab Bar ────────────────────────────────────────────
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.12),
+                        color: Colors.white.withOpacity(0.16),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: TabBar(
@@ -228,7 +236,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
                         indicatorSize: TabBarIndicatorSize.tab,
                         dividerColor: Colors.transparent,
                         labelColor: AppColors.navy,
-                        unselectedLabelColor: Colors.white,
+                        unselectedLabelColor: Colors.white70,
                         labelStyle: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
@@ -306,7 +314,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
               onPressed: _loginLoading ? null : _handleLogin,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.navy,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.cardBg,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -432,7 +440,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
               onPressed: _signupLoading ? null : _handleSignup,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.teal,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.cardBg,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -523,7 +531,7 @@ class _UserAuthScreenState extends State<UserAuthScreen>
               )
             : null,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: AppColors.cardBg,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: AppColors.divider),

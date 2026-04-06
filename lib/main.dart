@@ -10,7 +10,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'firebase_options.dart';
 import 'schemes_notification_screen.dart';
@@ -128,14 +127,17 @@ class _ThemeWrapperState extends State<ThemeWrapper> {
     });
   }
 
-  void toggleTheme() async {
+  Future<void> toggleTheme() async {
     final prefs = await SharedPreferences.getInstance();
+    final nextMode = _themeMode == ThemeMode.light
+        ? ThemeMode.dark
+        : ThemeMode.light;
+
     setState(() {
-      _themeMode = _themeMode == ThemeMode.light
-          ? ThemeMode.dark
-          : ThemeMode.light;
-      prefs.setBool('is_dark_theme', _themeMode == ThemeMode.dark);
+      _themeMode = nextMode;
     });
+
+    await prefs.setBool('is_dark_theme', nextMode == ThemeMode.dark);
   }
 
   @override
@@ -153,7 +155,7 @@ class AppColors {
   static const goldLight = Color(0xFFFFD080);
   static const teal = Color(0xFF00C9A7);
   static const surface = Color(0xFFF4F6FB);
-  static const cardBg = Color(0xFFFFFFFF);
+  static const cardBg = Colors.white;
   static const textPrimary = Color(0xFF0A1628);
   static const textSecondary = Color(0xFF6B7A99);
   static const divider = Color(0xFFE8ECF4);
@@ -168,6 +170,20 @@ class AppColors {
   static const tipBgYellow = Color(0xFFFFF9C4);
   static const tipBgTeal = Color(0xFFE0F2F1);
   static const tipBgPurple = Color(0xFFEDE7F6);
+
+  /// Dark visual style palette
+  static const darkBase = Color(0xFF0F172A);
+  static const darkSurface = Color(0xFF17223D);
+  static const darkIndigo = Color(0xFF1F3B73);
+  static const darkViolet = Color(0xFF29539B);
+  static const accentElectricBlue = Color(0xFF3BA7FF);
+  static const softPurple = Color(0xFF72A8FF);
+  static const neonCyan = Color(0xFF7DD3FC);
+
+  /// Dark text hierarchy
+  static const darkTextPrimary = Color(0xFFEAEAF0);
+  static const darkTextSecondary = Color(0xFF9AA0A6);
+  static const darkTextDisabled = Color(0xFF6F7580);
 }
 
 // ─── GRADIENT APP BAR ─────────────────────────────────────────────────────────
@@ -186,13 +202,26 @@ class GradientAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [AppColors.navy, Color(0xFF1B3B6F)],
+          colors: isDark
+              ? const [AppColors.darkIndigo, AppColors.darkViolet]
+              : const [AppColors.navy, Color(0xFF1B3B6F)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
+        boxShadow: isDark
+            ? [
+                BoxShadow(
+                  color: AppColors.softPurple.withOpacity(0.18),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
       ),
       child: SafeArea(
         child: Padding(
@@ -359,10 +388,9 @@ class ProfileRepository {
 
   static Future<UserProfile> update(Map<String, dynamic> fields) async {
     final current = await load();
-    final merged = _sanitize(UserProfile.fromJson({
-      ...current.toJson(),
-      ...fields,
-    }));
+    final merged = _sanitize(
+      UserProfile.fromJson({...current.toJson(), ...fields}),
+    );
     await save(merged);
     return merged;
   }
@@ -423,6 +451,27 @@ class TaxApp extends StatelessWidget {
       title: 'Taxgpt',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        if (!isDark) return child;
+
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                AppColors.darkBase,
+                Color(0xFF12233F),
+                Color(0xFF16335A),
+              ],
+              stops: [0.0, 0.48, 1.0],
+            ),
+          ),
+          child: child,
+        );
+      },
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
@@ -435,8 +484,34 @@ class TaxApp extends StatelessWidget {
           surface: AppColors.surface,
         ),
         scaffoldBackgroundColor: AppColors.surface,
+        textTheme: const TextTheme(
+          bodyLarge: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+          bodyMedium: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+          bodySmall: TextStyle(
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+          titleLarge: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+          titleMedium: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+          titleSmall: TextStyle(
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.cardBg,
           indicatorColor: AppColors.navy.withOpacity(0.1),
         ),
         appBarTheme: const AppBarTheme(
@@ -464,22 +539,48 @@ class TaxApp extends StatelessWidget {
         useMaterial3: true,
         brightness: Brightness.dark,
         fontFamily: 'Roboto',
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.navy,
-          brightness: Brightness.dark,
-          primary: AppColors.navyLight,
-          secondary: AppColors.teal,
-          surface: const Color(0xFF0F172A),
+        colorScheme: const ColorScheme.dark(
+          primary: AppColors.softPurple,
+          secondary: AppColors.accentElectricBlue,
+          tertiary: AppColors.neonCyan,
+          surface: AppColors.darkSurface,
+          onSurface: AppColors.darkTextPrimary,
+          onPrimary: Colors.white,
+          onSecondary: Colors.white,
+          onTertiary: AppColors.darkIndigo,
+          error: AppColors.error,
+          onError: Colors.white,
         ),
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
+        scaffoldBackgroundColor: AppColors.darkBase,
+        disabledColor: AppColors.darkTextDisabled,
+        textTheme: const TextTheme(
+          bodyLarge: TextStyle(color: AppColors.darkTextPrimary),
+          bodyMedium: TextStyle(color: AppColors.darkTextPrimary),
+          bodySmall: TextStyle(color: AppColors.darkTextSecondary),
+          titleLarge: TextStyle(color: AppColors.darkTextPrimary),
+          titleMedium: TextStyle(color: AppColors.darkTextPrimary),
+          titleSmall: TextStyle(color: AppColors.darkTextSecondary),
+        ),
         navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF1E293B),
-          indicatorColor: Colors.white.withOpacity(0.1),
+          backgroundColor: const Color(0xFF13284A),
+          indicatorColor: AppColors.softPurple.withOpacity(0.22),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const IconThemeData(color: AppColors.accentElectricBlue);
+            }
+            return const IconThemeData(color: AppColors.darkTextSecondary);
+          }),
+          labelTextStyle: WidgetStateProperty.all(
+            const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: AppColors.darkTextPrimary,
+            ),
+          ),
         ),
         appBarTheme: const AppBarTheme(
           centerTitle: false,
           elevation: 0,
-          backgroundColor: Color(0xFF1E293B),
+          backgroundColor: Colors.transparent,
           foregroundColor: Colors.white,
           titleTextStyle: TextStyle(
             color: Colors.white,
@@ -488,12 +589,65 @@ class TaxApp extends StatelessWidget {
             letterSpacing: 0.3,
           ),
         ),
-        cardTheme: const CardThemeData(
-          elevation: 0,
-          color: Color(0xFF1E293B),
+        cardTheme: CardThemeData(
+          elevation: 10,
+          color: AppColors.darkSurface.withOpacity(0.78),
+          shadowColor: AppColors.softPurple.withOpacity(0.24),
+          surfaceTintColor: AppColors.accentElectricBlue.withOpacity(0.06),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(16)),
-            side: BorderSide(color: Color(0xFF334155), width: 1),
+            borderRadius: const BorderRadius.all(Radius.circular(24)),
+            side: BorderSide(
+              color: AppColors.accentElectricBlue.withOpacity(0.16),
+              width: 0.7,
+            ),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppColors.darkSurface.withOpacity(0.72),
+          hintStyle: const TextStyle(color: AppColors.darkTextSecondary),
+          labelStyle: const TextStyle(color: AppColors.darkTextSecondary),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide(
+              color: AppColors.softPurple.withOpacity(0.14),
+              width: 0.8,
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide(
+              color: AppColors.accentElectricBlue.withOpacity(0.7),
+              width: 1.2,
+            ),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            foregroundColor: AppColors.darkTextPrimary,
+            backgroundColor: const Color(0xFF1F4E91),
+            elevation: 8,
+            shadowColor: AppColors.accentElectricBlue.withOpacity(0.3),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            foregroundColor: AppColors.darkTextPrimary,
+            backgroundColor: const Color(0xFF1F4E91),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
           ),
         ),
       ),
@@ -504,9 +658,9 @@ class TaxApp extends StatelessWidget {
             return const _SplashScreen();
           }
           if (snapshot.hasData && snapshot.data != null) {
-            return const MainNavigation();
+            return MainNavigation(onThemeToggle: onThemeToggle);
           }
-          return const UserAuthScreen();
+          return UserAuthScreen(onThemeToggle: onThemeToggle);
         },
       ),
     );
@@ -545,7 +699,9 @@ class _SplashScreen extends StatelessWidget {
 // ─── MAIN NAVIGATION ──────────────────────────────────────────────────────────
 
 class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+  final VoidCallback onThemeToggle;
+
+  const MainNavigation({super.key, required this.onThemeToggle});
   @override
   State<MainNavigation> createState() => _MainNavigationState();
 }
@@ -553,26 +709,23 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const ChatScreen(),
-    const CalculatorsScreen(),
-    const SchemesScreen(),
-    const ProfileScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final screens = <Widget>[
+      HomeScreen(onThemeToggle: widget.onThemeToggle),
+      const ChatScreen(),
+      const CalculatorsScreen(),
+      const SchemesScreen(),
+      ProfileScreen(onThemeToggle: widget.onThemeToggle),
+    ];
+
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _screens,
-      ),
+      body: IndexedStack(index: _currentIndex, children: screens),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: AppColors.darkIndigo.withOpacity(0.25),
               blurRadius: 20,
               offset: const Offset(0, -4),
             ),
@@ -700,18 +853,18 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w700,
-        color: AppColors.textPrimary,
+        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
         letterSpacing: 0.2,
       ),
     );
   }
 }
-
 // ─── 1. HOME SCREEN ───────────────────────────────────────────────────────────
 
 /// Subtle currency + document motif behind the dashboard header.
@@ -776,6 +929,8 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return ClipRRect(
       borderRadius: const BorderRadius.only(
         bottomLeft: Radius.circular(24),
@@ -786,15 +941,21 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
         children: [
           Positioned.fill(
             child: Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF0A1628),
-                    Color(0xFF132A3D),
-                    Color(0xFF1A1F2B),
-                  ],
+                  colors: isDark
+                      ? const [
+                          Color(0xFF12213E),
+                          Color(0xFF1A3761),
+                          Color(0xFF25508A),
+                        ]
+                      : const [
+                          Color(0xFF0A1628),
+                          Color(0xFF132A3D),
+                          Color(0xFF1A1F2B),
+                        ],
                   stops: [0.0, 0.42, 1.0],
                 ),
               ),
@@ -810,8 +971,10 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    AppColors.gold.withOpacity(0.14),
-                    AppColors.gold.withOpacity(0.02),
+                    (isDark ? AppColors.softPurple : AppColors.gold)
+                        .withOpacity(0.22),
+                    (isDark ? AppColors.softPurple : AppColors.gold)
+                        .withOpacity(0.03),
                     Colors.transparent,
                   ],
                 ),
@@ -827,7 +990,12 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
-                  colors: [AppColors.teal.withOpacity(0.1), Colors.transparent],
+                  colors: [
+                    (isDark ? AppColors.neonCyan : AppColors.teal).withOpacity(
+                      0.12,
+                    ),
+                    Colors.transparent,
+                  ],
                 ),
               ),
             ),
@@ -843,7 +1011,9 @@ class _DashboardHeaderBackdrop extends StatelessWidget {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final VoidCallback onThemeToggle;
+
+  const HomeScreen({super.key, required this.onThemeToggle});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -852,6 +1022,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   String _greetingName = 'User';
   final PageController _tipsController = PageController(viewportFraction: 0.86);
+  bool _notificationsEnabled = true;
 
   @override
   void initState() {
@@ -883,15 +1054,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _openEfilingPortal() async {
-    final uri = Uri.parse('https://www.incometax.gov.in/iec/foportal/');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
-  bool _notificationsEnabled = true;
-
   int _calendarDaysUntil(DateTime target) {
     final now = DateTime.now();
     final diff = target.difference(DateTime(now.year, now.month, now.day));
@@ -905,9 +1067,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final insDays = _calendarDaysUntil(DateTime(2026, 9, 30));
     final tdsDays = _calendarDaysUntil(DateTime(2026, 8, 15));
     final auditDays = _calendarDaysUntil(DateTime(2026, 10, 15));
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEFF7FF),
+      backgroundColor: isDark ? AppColors.darkBase : AppColors.surface,
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -919,27 +1082,37 @@ class _HomeScreenState extends State<HomeScreen> {
                     bottom: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      child: Row(
                         children: [
-                          Text(
-                            _greetingName.isEmpty || _greetingName == 'User'
-                                ? 'Hello, User 👋'
-                                : 'Hello, $_greetingName 👋',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
+                          const SizedBox(width: 48),
+                          Expanded(
+                            child: Text(
+                              _greetingName.isEmpty || _greetingName == 'User'
+                                  ? 'Hello, User 👋'
+                                  : 'Hello, $_greetingName 👋',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-
+                          IconButton(
+                            onPressed: widget.onThemeToggle,
+                            icon: Icon(
+                              Theme.of(context).brightness == Brightness.dark
+                                  ? Icons.light_mode_rounded
+                                  : Icons.dark_mode_rounded,
+                              color: Colors.white,
+                            ),
+                            tooltip: 'Toggle theme',
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
-
               ],
             ),
           ),
@@ -948,15 +1121,6 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: EdgeInsets.fromLTRB(20, 40, 20, 0),
               sliver: SliverToBoxAdapter(child: _NotificationDashboardCard()),
             ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              _notificationsEnabled ? 40 : 20,
-              20,
-              0,
-            ),
-            sliver: const SliverToBoxAdapter(child: _DashboardBeginnerBanner()),
-          ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
             sliver: SliverToBoxAdapter(
@@ -1033,6 +1197,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
 enum _TimelinePhase { done, active, upcoming, pending }
 
+// ignore: unused_element
 class _TaxYearTimeline extends StatelessWidget {
   const _TaxYearTimeline();
 
@@ -1262,12 +1427,12 @@ class _DeadlineStripCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: AppColors.darkIndigo.withOpacity(0.2),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -1362,7 +1527,7 @@ class _DeadlineStripCard extends StatelessWidget {
 }
 
 class _NotificationDashboardCard extends StatelessWidget {
-  const _NotificationDashboardCard({super.key});
+  const _NotificationDashboardCard();
 
   @override
   Widget build(BuildContext context) {
@@ -1410,71 +1575,6 @@ class _NotificationDashboardCard extends StatelessWidget {
   }
 }
 
-class _DashboardBeginnerBanner extends StatelessWidget {
-  const _DashboardBeginnerBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.bannerLavender,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.beginner.withOpacity(0.15)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.beginner.withOpacity(0.12),
-                  blurRadius: 8,
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.school_rounded,
-              color: AppColors.beginner,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'New to taxes? No worries! 🎓',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Look for 💡 tips throughout the app – they explain everything in simple language.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _HomeTipsCarousel extends StatelessWidget {
   final PageController controller;
 
@@ -1486,71 +1586,32 @@ class _HomeTipsCarousel extends StatelessWidget {
       _HomeTipPage(
         bg: AppColors.tipBgYellow,
         border: const Color(0xFFF9E04C),
-        tag: 'Step 1',
+        tag: 'Tax saving',
         icon: Icons.savings_rounded,
         iconColor: const Color(0xFFC27C00),
-        title: 'Save Tax with 80C',
+        title: 'Use 80C wisely',
         body:
-            'Invest ₹1.5L in PPF or ELSS to reduce your taxable income – no experience needed!',
+            'PPF, ELSS, and insurance premiums can reduce taxable income when used within the 80C limit.',
       ),
       _HomeTipPage(
         bg: AppColors.tipBgTeal,
         border: AppColors.teal,
-        tag: 'Step 2',
+        tag: 'Protection',
         icon: Icons.health_and_safety_rounded,
         iconColor: const Color(0xFF00796B),
-        title: 'Health insurance',
+        title: 'Protect with 80D',
         body:
-            'Buy health insurance for yourself & parents – save up to ₹50,000 under 80D.',
+            'Health insurance for you and your family can reduce tax while covering medical costs.',
       ),
       _HomeTipPage(
         bg: AppColors.tipBgPurple,
         border: const Color(0xFF7E57C2),
-        tag: 'Step 3',
+        tag: 'Documents',
         icon: Icons.home_rounded,
         iconColor: const Color(0xFF5E35B1),
-        title: 'Paying Rent?',
-        body: 'Get HRA exemption if your company gives House Rent Allowance!',
-      ),
-      _HomeTipPage(
-        bg: const Color(0xFFE0F2FE),
-        border: const Color(0xFF60A5FA),
-        tag: 'Step 4',
-        icon: Icons.folder_open_rounded,
-        iconColor: const Color(0xFF2563EB),
-        title: 'Upload documents cleanly',
+        title: 'Keep proofs ready',
         body:
-            'Use “Upload Docs” to store proofs (Form 16, rent receipts, 80D bills) so filing feels easy later.',
-      ),
-      _HomeTipPage(
-        bg: const Color(0xFFF1F5F9),
-        border: const Color(0xFF94A3B8),
-        tag: 'Step 5',
-        icon: Icons.calculate_rounded,
-        iconColor: const Color(0xFF475569),
-        title: 'Calculate before you file',
-        body:
-            'Open “Calc” to estimate your tax and avoid surprises while choosing deductions.',
-      ),
-      _HomeTipPage(
-        bg: const Color(0xFFEFF6FF),
-        border: const Color(0xFF3B82F6),
-        tag: 'Step 6',
-        icon: Icons.file_upload_rounded,
-        iconColor: const Color(0xFF1D4ED8),
-        title: 'File + e-verify',
-        body:
-            'After filing, complete e-verification right away to prevent delays in your return processing.',
-      ),
-      _HomeTipPage(
-        bg: const Color(0xFFFFF7ED),
-        border: const Color(0xFFFB923C),
-        tag: 'Step 7',
-        icon: Icons.history_edu_rounded,
-        iconColor: const Color(0xFF9A3412),
-        title: 'Track in History',
-        body:
-            'When processing is done, check updates in “History” and keep proofs for future notices.',
+            'Form 16, rent receipts, and insurance bills are easier to manage when you keep them together before filing.',
       ),
     ];
 
@@ -1576,7 +1637,7 @@ class _HomeTipsCarousel extends StatelessWidget {
                     icon: const Icon(Icons.chevron_left_rounded, size: 28),
                     color: AppColors.textSecondary,
                     style: IconButton.styleFrom(
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.cardBg,
                       side: const BorderSide(color: AppColors.divider),
                     ),
                   ),
@@ -1599,7 +1660,7 @@ class _HomeTipsCarousel extends StatelessWidget {
                     icon: const Icon(Icons.chevron_right_rounded, size: 28),
                     color: AppColors.textSecondary,
                     style: IconButton.styleFrom(
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.cardBg,
                       side: const BorderSide(color: AppColors.divider),
                     ),
                   ),
@@ -1691,7 +1752,7 @@ class _HomeTipPage extends StatelessWidget {
         border: Border.all(color: border.withOpacity(0.35)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: AppColors.darkIndigo.withOpacity(0.18),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -1758,7 +1819,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMixin {
+class _ChatScreenState extends State<ChatScreen>
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
   final _controller = TextEditingController();
@@ -1955,14 +2017,16 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
         _sending = false;
       });
       _scrollToBottom();
-      
+
       // Save to persistent history
-      final cleanedSession = _sessionMessages.where((m) => m['text'] != '__typing__').toList();
+      final cleanedSession = _sessionMessages
+          .where((m) => m['text'] != '__typing__')
+          .toList();
       await ChatHistoryRepository.saveMessages(
         userId: userId,
         messages: cleanedSession,
       );
-      
+
       // Update saved history
       setState(() {
         _savedHistory = cleanedSession;
@@ -1978,14 +2042,16 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
         };
         _sending = false;
       });
-      
+
       // Save to persistent history
-      final cleanedSession = _sessionMessages.where((m) => m['text'] != '__typing__').toList();
+      final cleanedSession = _sessionMessages
+          .where((m) => m['text'] != '__typing__')
+          .toList();
       await ChatHistoryRepository.saveMessages(
         userId: userId,
         messages: cleanedSession,
       );
-      
+
       // Update saved history
       setState(() {
         _savedHistory = cleanedSession;
@@ -2100,7 +2166,7 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             decoration: const BoxDecoration(
-              color: Colors.white,
+              color: AppColors.cardBg,
               border: Border(top: BorderSide(color: AppColors.divider)),
             ),
             child: Row(
@@ -2112,7 +2178,7 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
                       vertical: 12,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.cardBg,
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(color: AppColors.divider),
                     ),
@@ -2239,7 +2305,9 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
                               ts.substring(0, ts.length >= 16 ? 16 : ts.length),
                               style: TextStyle(
                                 fontSize: 11,
-                                color: AppColors.textSecondary.withOpacity(0.85),
+                                color: AppColors.textSecondary.withOpacity(
+                                  0.85,
+                                ),
                               ),
                             ),
                           ),
@@ -2259,7 +2327,7 @@ class _ChatScreenState extends State<ChatScreen> with AutomaticKeepAliveClientMi
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF0FFF4),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         resizeToAvoidBottomInset: true,
         appBar: GradientAppBar(
           title: 'Tax Assistant',
@@ -2406,7 +2474,7 @@ class _TypingIndicatorState extends State<_TypingIndicator>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppColors.cardBg,
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(18),
                 topRight: Radius.circular(18),
@@ -2416,7 +2484,7 @@ class _TypingIndicatorState extends State<_TypingIndicator>
               border: Border.all(color: AppColors.divider),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                  color: AppColors.darkIndigo.withOpacity(0.18),
                   blurRadius: 6,
                   offset: const Offset(0, 2),
                 ),
@@ -2496,7 +2564,7 @@ class _ChatBubble extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: isUser ? AppColors.navy : Colors.white,
+                color: isUser ? AppColors.navy : AppColors.cardBg,
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(18),
                   topRight: const Radius.circular(18),
@@ -2506,7 +2574,7 @@ class _ChatBubble extends StatelessWidget {
                 border: isUser ? null : Border.all(color: AppColors.divider),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
+                    color: AppColors.darkIndigo.withOpacity(0.18),
                     blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
@@ -2605,8 +2673,11 @@ class CalculatorsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFFFFFBF0),
+      backgroundColor: isDark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : AppColors.surface,
       appBar: GradientAppBar(
         title: 'Tax Calculators',
         subtitle: 'Tap any calculator to get started',
@@ -2842,8 +2913,11 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isDark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : AppColors.surface,
       resizeToAvoidBottomInset: true,
       appBar: GradientAppBar(
         title: 'Income Tax Calculator',
@@ -2956,7 +3030,10 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
                     const SizedBox(height: 8),
                     const Text(
                       'Calculated using the new tax regime slab rates + 4% cess.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -3018,7 +3095,6 @@ class _IncomeTaxCalculatorScreenState extends State<IncomeTaxCalculatorScreen> {
           ),
         ],
       );
-
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3033,16 +3109,10 @@ class GSTCalculatorScreen extends StatefulWidget {
 
 class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
   final _amountCtrl = TextEditingController();
-  String _calcType = 'Exclusive',
-      _selectedCategory = 'Standard Goods (18%)';
+  String _calcType = 'Exclusive', _selectedCategory = 'Standard Goods (18%)';
   double _gstRate = 18;
   bool _calculated = false;
-  double _baseAmount = 0,
-      _cgst = 0,
-      _sgst = 0,
-      _igst = 0,
-      _totalGST = 0,
-      _totalAmount = 0;
+  double _baseAmount = 0, _cgst = 0, _sgst = 0, _totalGST = 0, _totalAmount = 0;
 
   static const List<Map<String, Object>> _categories = [
     {
@@ -3101,7 +3171,6 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
       _totalAmount = _calcType == 'Exclusive' ? amount + _totalGST : amount;
       _cgst = _totalGST / 2;
       _sgst = _totalGST / 2;
-      _igst = 0;
       _calculated = true;
     });
   }
@@ -3151,8 +3220,11 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isDark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : AppColors.surface,
       resizeToAvoidBottomInset: true,
       appBar: GradientAppBar(
         title: 'GST Calculator',
@@ -3171,7 +3243,7 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppColors.divider),
               ),
@@ -3290,7 +3362,7 @@ class _GSTCalculatorScreenState extends State<GSTCalculatorScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppColors.divider),
               ),
@@ -3562,8 +3634,11 @@ class _PropertyTaxCalculatorScreenState
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isDark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : AppColors.surface,
       resizeToAvoidBottomInset: true,
       appBar: GradientAppBar(
         title: 'Property Tax',
@@ -3854,7 +3929,9 @@ class _PropertyTaxCalculatorScreenState
 // ─── 5. PROFILE SCREEN ────────────────────────────────────────────────────────
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final VoidCallback onThemeToggle;
+
+  const ProfileScreen({super.key, required this.onThemeToggle});
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
@@ -3997,7 +4074,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) {
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const UserAuthScreen()),
+          MaterialPageRoute(
+            builder: (_) => UserAuthScreen(onThemeToggle: widget.onThemeToggle),
+          ),
           (route) => false,
         );
       }
@@ -4012,7 +4091,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8F0FF),
+      backgroundColor: isDark ? AppColors.darkBase : AppColors.surface,
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -4203,12 +4282,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               : Icons.dark_mode_rounded,
                           color: AppColors.teal,
                         ),
-                        onPressed: () {
-                          // Access the onThemeToggle from TaxApp
-                          (context.findAncestorWidgetOfExactType<TaxApp>()
-                                  as TaxApp)
-                              .onThemeToggle();
-                        },
+                        onPressed: widget.onThemeToggle,
                       ),
                     ),
                   ]),
@@ -4242,7 +4316,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.03),
+                            color: AppColors.darkIndigo.withOpacity(0.14),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           ),
@@ -4269,7 +4343,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   ),
-
                 ],
               ),
             ),
@@ -4279,6 +4352,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _stat(String label, String value) => Column(
     children: [
       Text(
@@ -4297,18 +4371,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ],
   );
 
+  // ignore: unused_element
   Widget _dividerLine() =>
       Container(width: 1, height: 30, color: Colors.white.withOpacity(0.2));
 
   Widget _menuCard(List<_MenuItem> items) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: AppColors.darkIndigo.withOpacity(0.14),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -4420,9 +4495,7 @@ class PersonalDetailsScreen extends StatefulWidget {
 }
 
 class _PersonalDetailsScreenState extends State<PersonalDetailsScreen> {
-  late final TextEditingController _nameCtrl,
-      _emailCtrl,
-      _phoneCtrl;
+  late final TextEditingController _nameCtrl, _emailCtrl, _phoneCtrl;
   bool _saving = false;
 
   @override

@@ -59,7 +59,8 @@ class SchemeNotificationService {
     // ── Create Android notification channel explicitly ──────────────────
     await _plugin
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.createNotificationChannel(
           const AndroidNotificationChannel(
             _channelId,
@@ -75,13 +76,15 @@ class SchemeNotificationService {
     // Android 13+
     await _plugin
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.requestNotificationsPermission();
 
     // iOS
     await _plugin
         .resolvePlatformSpecificImplementation<
-            IOSFlutterLocalNotificationsPlugin>()
+          IOSFlutterLocalNotificationsPlugin
+        >()
         ?.requestPermissions(alert: true, badge: true, sound: true);
 
     _initialized = true;
@@ -105,12 +108,14 @@ class SchemeNotificationService {
 
     List<SchemeModel> schemes;
     try {
-      schemes = await FirebaseSchemesService.schemesStream().first
-          .timeout(const Duration(seconds: 5));
+      schemes = await FirebaseSchemesService.schemesStream().first.timeout(
+        const Duration(seconds: 5),
+      );
     } catch (_) {
       // Timeout or Firebase error — use fallback
-      schemes = await FirebaseSchemesService.schemesStream().first
-          .catchError((_) => <SchemeModel>[]);
+      schemes = await FirebaseSchemesService.schemesStream().first.catchError(
+        (_) => <SchemeModel>[],
+      );
       if (schemes.isEmpty) {
         debugPrint('⚠️ Using no schemes for notification scheduling');
         return;
@@ -149,7 +154,9 @@ class SchemeNotificationService {
           triggerDate.year,
           triggerDate.month,
           triggerDate.day,
-          9, 0, 0, // 9:00 AM IST
+          9,
+          0,
+          0, // 9:00 AM IST
         );
 
         // Skip if already in the past
@@ -199,15 +206,19 @@ class SchemeNotificationService {
           );
           scheduled++;
           debugPrint(
-              '📅 Scheduled D-$daysBefore notification for ${scheme.title} at $triggerTZ');
+            '📅 Scheduled D-$daysBefore notification for ${scheme.title} at $triggerTZ',
+          );
         } catch (e) {
           debugPrint(
-              '⚠️ Failed to schedule notification for ${scheme.title} D-$daysBefore: $e');
+            '⚠️ Failed to schedule notification for ${scheme.title} D-$daysBefore: $e',
+          );
         }
       }
     }
 
-    debugPrint('✅ Scheduled $scheduled notifications for ${schemes.length} schemes');
+    debugPrint(
+      '✅ Scheduled $scheduled notifications for ${schemes.length} schemes',
+    );
   }
 
   // ── 4. Immediate test notification (dev helper) ────────────────────────────
@@ -257,6 +268,29 @@ class _SchemesScreenState extends State<SchemesScreen> {
   bool _schemeDetailsOpen = false;
   static const _filters = ['All', 'Urgent', 'Popular', 'Low Risk'];
 
+  String _schemeExtraInfo(SchemeModel scheme) {
+    final title = scheme.title.toLowerCase();
+    if (title.contains('ppf')) {
+      return 'PPF is a long-horizon, government-backed choice for people who want disciplined savings with stable returns.';
+    }
+    if (title.contains('elss')) {
+      return 'ELSS works well if you want tax saving plus market-linked growth, but you should be comfortable with short-term volatility.';
+    }
+    if (title.contains('nps')) {
+      return 'NPS is useful for retirement planning because it gives an extra deduction route beyond regular 80C savings.';
+    }
+    if (title.contains('sukanya')) {
+      return 'Sukanya Samriddhi is designed for a girl child and is typically used by families planning long-term education or marriage expenses.';
+    }
+    if (title.contains('senior')) {
+      return 'Senior citizen schemes are built for steady income, so they are often preferred by retirees who want predictable payouts.';
+    }
+    if (title.contains('health')) {
+      return 'Health cover can reduce tax under 80D while protecting your savings from medical bills in the same year.';
+    }
+    return 'This scheme is best used when you want a clear tax benefit and a simple way to align saving with a specific financial goal.';
+  }
+
   Future<void> _showSchemeDetails(SchemeModel scheme) async {
     if (_schemeDetailsOpen || !mounted) return;
     setState(() => _schemeDetailsOpen = true);
@@ -274,26 +308,47 @@ class _SchemesScreenState extends State<SchemesScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(scheme.title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              scheme.tag,
-              style: TextStyle(
-                color: _hexToColor(scheme.tagColorHex),
-                fontWeight: FontWeight.w700,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                scheme.tag,
+                style: TextStyle(
+                  color: _hexToColor(scheme.tagColorHex),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(scheme.desc, style: const TextStyle(height: 1.5)),
-            const SizedBox(height: 12),
-            Text('Deadline: ${scheme.friendlyDeadline}'),
-            const SizedBox(height: 10),
-            Text('Tip:', style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text(scheme.tip),
-          ],
+              const SizedBox(height: 10),
+              Text(scheme.desc, style: const TextStyle(height: 1.5)),
+              const SizedBox(height: 12),
+              Text(
+                'Why it matters',
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _schemeExtraInfo(scheme),
+                style: const TextStyle(height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              Text('Deadline: ${scheme.friendlyDeadline}'),
+              const SizedBox(height: 10),
+              Text(
+                'Quick tip',
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(scheme.tip),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -309,15 +364,20 @@ class _SchemesScreenState extends State<SchemesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFFEEF6FF),
+      backgroundColor: isDark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : const Color(0xFFF4F6FB),
       appBar: _SchemesAppBar(
         onNotifTap: () async {
           await SchemeNotificationService.scheduleAll();
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('✅ Deadline notifications scheduled! (D-7, D-3, D-2, D-1, D-0)'),
+                content: Text(
+                  '✅ Deadline notifications scheduled! (D-7, D-3, D-2, D-1, D-0)',
+                ),
                 backgroundColor: Color(0xFF22C55E),
                 duration: Duration(seconds: 3),
               ),
@@ -329,7 +389,9 @@ class _SchemesScreenState extends State<SchemesScreen> {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('🔔 Test notification sent! Check your notification bar.'),
+                content: Text(
+                  '🔔 Test notification sent! Check your notification bar.',
+                ),
                 duration: Duration(seconds: 2),
               ),
             );
@@ -349,11 +411,13 @@ class _SchemesScreenState extends State<SchemesScreen> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: _filters
-                    .map((f) => _FilterChip(
-                          label: f,
-                          selected: f == _filter,
-                          onTap: () => setState(() => _filter = f),
-                        ))
+                    .map(
+                      (f) => _FilterChip(
+                        label: f,
+                        selected: f == _filter,
+                        onTap: () => setState(() => _filter = f),
+                      ),
+                    )
                     .toList(),
               ),
             ),
@@ -403,8 +467,9 @@ class _SchemesScreenState extends State<SchemesScreen> {
         return all.where((s) => s.daysUntilDeadline <= 7).toList();
       case 'Popular':
         return all
-            .where((s) => ['Popular', 'Recommended', 'Must Have']
-                .contains(s.tag))
+            .where(
+              (s) => ['Popular', 'Recommended', 'Must Have'].contains(s.tag),
+            )
             .toList();
       case 'Low Risk':
         return all
@@ -423,12 +488,16 @@ class _SchemesScreenState extends State<SchemesScreen> {
         : '${now.year}-12-31';
     return [
       SchemeModel(
-        id: 'ppf', title: 'PPF – Public Provident Fund',
+        id: 'ppf',
+        title: 'PPF – Public Provident Fund',
         desc: 'Up to ₹1.5L deduction under 80C',
-        tag: 'Safe', tagColorHex: '0xFF3B82F6',
-        iconCode: '0xe88e', colorHex: '0xFF3B82F6',
+        tag: 'Safe',
+        tagColorHex: '0xFF3B82F6',
+        iconCode: '0xe88e',
+        colorHex: '0xFF3B82F6',
         tip: 'Government-backed with 7.1% returns. Best for safe investors!',
-        deadline: deadline, isActive: true,
+        deadline: deadline,
+        isActive: true,
       ),
     ];
   }
@@ -444,7 +513,11 @@ class _SchemeCard extends StatelessWidget {
   const _SchemeCard({required this.scheme, required this.onLearnMore});
 
   Color _color(String hex) {
-    try { return Color(int.parse(hex)); } catch (_) { return const Color(0xFF3B82F6); }
+    try {
+      return Color(int.parse(hex));
+    } catch (_) {
+      return const Color(0xFF3B82F6);
+    }
   }
 
   static const Map<String, IconData> _iconMap = {
@@ -463,7 +536,7 @@ class _SchemeCard extends StatelessWidget {
     final tagColor = _color(scheme.tagColorHex);
     final icon = _icon(scheme.iconCode);
     final days = scheme.daysUntilDeadline;
-    final isSoon = scheme.isDeadlineSoon;   // ≤ 7 days
+    final isSoon = scheme.isDeadlineSoon; // ≤ 7 days
     final isOverdue = scheme.isOverdue;
 
     return Container(
@@ -475,15 +548,15 @@ class _SchemeCard extends StatelessWidget {
           color: isOverdue
               ? const Color(0xFFEF4444).withOpacity(0.4)
               : isSoon
-                  ? const Color(0xFFEF4444).withOpacity(0.55)
-                  : const Color(0xFFE8ECF4),
+              ? const Color(0xFFEF4444).withOpacity(0.55)
+              : const Color(0xFFE8ECF4),
           width: isSoon || isOverdue ? 1.8 : 1,
         ),
         boxShadow: [
           BoxShadow(
             color: isSoon
                 ? const Color(0xFFEF4444).withOpacity(0.07)
-                : Colors.black.withOpacity(0.03),
+                : const Color(0xFF1D2A55).withOpacity(0.12),
             blurRadius: isSoon ? 14 : 8,
             offset: const Offset(0, 3),
           ),
@@ -501,107 +574,138 @@ class _SchemeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // ── Header ─────────────────────────────────────────────
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Container(
-                    width: 50, height: 50,
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(icon, color: color, size: 25),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(
-                          child: Text(
-                            scheme.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                              color: Color(0xFF0A1628),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: tagColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            scheme.tag,
-                            style: TextStyle(
-                              color: tagColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ]),
-                      const SizedBox(height: 4),
-                      Text(
-                        scheme.desc,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF6B7A99),
-                          height: 1.4,
-                        ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 50,
+                      height: 50,
+                      decoration: BoxDecoration(
+                        color: color.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                    ],
-                  )),
-                ]),
+                      child: Icon(icon, color: color, size: 25),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  scheme.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    color: Color(0xFF081A33),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tagColor.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  scheme.tag,
+                                  style: TextStyle(
+                                    color: tagColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            scheme.desc,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF4A6282),
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
 
                 // ── Deadline urgency banner ─────────────────────────────
                 const SizedBox(height: 10),
-                _DeadlineUrgencyBar(days: days, isOverdue: isOverdue,
-                    isSoon: isSoon, friendlyDeadline: scheme.friendlyDeadline),
+                _DeadlineUrgencyBar(
+                  days: days,
+                  isOverdue: isOverdue,
+                  isSoon: isSoon,
+                  friendlyDeadline: scheme.friendlyDeadline,
+                ),
 
                 // ── Tip ────────────────────────────────────────────────
                 Container(
                   margin: const EdgeInsets.only(top: 10),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.05),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(children: [
-                    Icon(Icons.lightbulb_outline_rounded, color: color, size: 14),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        scheme.tip,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: color,
-                          height: 1.4,
-                          fontWeight: FontWeight.w500,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.lightbulb_outline_rounded,
+                        color: color,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          scheme.tip,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: color,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                 ),
 
                 // ── Actions ────────────────────────────────────────────
                 const SizedBox(height: 10),
-                Row(children: [
-                  GestureDetector(
-                    onTap: onLearnMore,
-                    child: Text(
-                      'Learn More →',
-                      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: onLearnMore,
+                      child: Text(
+                        'View details →',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  if (scheme.deadline.isNotEmpty)
-                    _DeadlineChip(
-                      label: scheme.friendlyDeadline,
-                      isUrgent: isSoon || isOverdue,
-                    ),
-                ]),
+                    const Spacer(),
+                    if (scheme.deadline.isNotEmpty)
+                      _DeadlineChip(
+                        label: scheme.friendlyDeadline,
+                        isUrgent: isSoon || isOverdue,
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -620,8 +724,10 @@ class _DeadlineUrgencyBar extends StatelessWidget {
   final bool isOverdue, isSoon;
   final String friendlyDeadline;
   const _DeadlineUrgencyBar({
-    required this.days, required this.isOverdue,
-    required this.isSoon, required this.friendlyDeadline,
+    required this.days,
+    required this.isOverdue,
+    required this.isSoon,
+    required this.friendlyDeadline,
   });
 
   @override
@@ -641,11 +747,13 @@ class _DeadlineUrgencyBar extends StatelessWidget {
       barIcon = Icons.alarm_rounded;
     } else if (days <= 3) {
       barColor = const Color(0xFFEF4444);
-      message = '🚨 Only $days day${days == 1 ? '' : 's'} left! You\'ll get a push reminder. ($friendlyDeadline)';
+      message =
+          '🚨 Only $days day${days == 1 ? '' : 's'} left! You\'ll get a push reminder. ($friendlyDeadline)';
       barIcon = Icons.alarm_rounded;
     } else if (days <= 7) {
       barColor = const Color(0xFFF59E0B);
-      message = '⏰ $days days to deadline. Reminder notification set. ($friendlyDeadline)';
+      message =
+          '⏰ $days days to deadline. Reminder notification set. ($friendlyDeadline)';
       barIcon = Icons.schedule_rounded;
     } else if (days <= 30) {
       barColor = const Color(0xFFF59E0B);
@@ -664,21 +772,23 @@ class _DeadlineUrgencyBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: barColor.withOpacity(0.25)),
       ),
-      child: Row(children: [
-        Icon(barIcon, size: 15, color: barColor),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            message,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: barColor,
-              height: 1.3,
+      child: Row(
+        children: [
+          Icon(barIcon, size: 15, color: barColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: barColor,
+                height: 1.3,
+              ),
             ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -694,53 +804,65 @@ class _DeadlineBanner extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-            colors: [Color(0xFFFFF7ED), Color(0xFFFEF3C7)]),
+          colors: [Color(0xFFFFF7ED), Color(0xFFFEF3C7)],
+        ),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFF5A623).withOpacity(0.4)),
       ),
-      child: Row(children: [
-        const Text('⏰', style: TextStyle(fontSize: 26)),
-        const SizedBox(width: 12),
-        const Expanded(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Invest before Mar 31 to save tax!',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-                color: Color(0xFF92400E),
-              ),
+      child: Row(
+        children: [
+          const Text('⏰', style: TextStyle(fontSize: 26)),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Invest before Mar 31 to save tax!',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  'You\'ll get push notifications at D-7, D-3, D-2, D-1 & D-0.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFFB45309),
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
-            SizedBox(height: 3),
-            Text(
-              'You\'ll get push notifications at D-7, D-3, D-2, D-1 & D-0.',
-              style: TextStyle(fontSize: 11, color: Color(0xFFB45309), height: 1.4),
-            ),
-          ],
-        )),
-        if (!kIsWeb)
-          GestureDetector(
-            onTap: () async {
-              await SchemeNotificationService.showTestNotification();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5A623),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                'Test 🔔',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+          ),
+          if (!kIsWeb)
+            GestureDetector(
+              onTap: () async {
+                await SchemeNotificationService.showTestNotification();
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5A623),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Test 🔔',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -749,8 +871,11 @@ class _FilterChip extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  const _FilterChip(
-      {required this.label, required this.selected, required this.onTap});
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -764,9 +889,7 @@ class _FilterChip extends StatelessWidget {
           color: selected ? const Color(0xFF0A1628) : Colors.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected
-                ? const Color(0xFF0A1628)
-                : const Color(0xFFE8ECF4),
+            color: selected ? const Color(0xFF0A1628) : const Color(0xFFE8ECF4),
           ),
         ),
         child: Text(
@@ -774,7 +897,7 @@ class _FilterChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: selected ? Colors.white : const Color(0xFF6B7A99),
+            color: selected ? Colors.white : const Color(0xFF4A6282),
           ),
         ),
       ),
@@ -782,12 +905,16 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _ActionButton extends StatelessWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
-  const _ActionButton(
-      {required this.label, required this.color, required this.onTap});
+  const _ActionButton({
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -819,8 +946,7 @@ class _DeadlineChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        isUrgent ? const Color(0xFFEF4444) : const Color(0xFF6B7A99);
+    final color = isUrgent ? const Color(0xFFEF4444) : const Color(0xFF4A6282);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -847,25 +973,32 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('🎉', style: TextStyle(fontSize: 40)),
-        const SizedBox(height: 8),
-        Text(
-          filter == 'Urgent'
-              ? 'No urgent deadlines right now!'
-              : 'No schemes in this category.',
-          style: const TextStyle(
-            color: Color(0xFF6B7A99),
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('🎉', style: TextStyle(fontSize: 40)),
+          const SizedBox(height: 8),
+          Text(
+            filter == 'Urgent'
+                ? 'No urgent deadlines right now!'
+                : 'No schemes in this category.',
+            style: const TextStyle(
+              color: Color(0xFF4A6282),
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Try the "All" filter to see everything.',
-          style: TextStyle(color: Color(0xFF6B7A99), fontSize: 12),
-        ),
-      ]),
+          const SizedBox(height: 4),
+          const Text(
+            'Try the "All" filter to see everything.',
+            style: TextStyle(
+              color: Color(0xFF4A6282),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -875,8 +1008,10 @@ class _EmptyState extends StatelessWidget {
 class _SchemesAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onNotifTap;
   final VoidCallback onTestNotifTap;
-  const _SchemesAppBar(
-      {required this.onNotifTap, required this.onTestNotifTap});
+  const _SchemesAppBar({
+    required this.onNotifTap,
+    required this.onTestNotifTap,
+  });
 
   @override
   Size get preferredSize => const Size.fromHeight(72);
@@ -894,49 +1029,49 @@ class _SchemesAppBar extends StatelessWidget implements PreferredSizeWidget {
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Tax Saving Schemes',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Tax Saving Schemes',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Real-time · Notifications before every deadline',
-                    style: TextStyle(
-                      color: Color(0xAAFFFFFF),
-                      fontSize: 11,
+                    SizedBox(height: 2),
+                    Text(
+                      'Real-time · Notifications before every deadline',
+                      style: TextStyle(color: Color(0xAAFFFFFF), fontSize: 11),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            // Schedule notifications button
-            if (!kIsWeb)
-              GestureDetector(
-                onTap: onNotifTap,
-                child: Container(
-                  width: 36, height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.notifications_active_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
+                  ],
                 ),
               ),
-          ]),
+              // Schedule notifications button
+              if (!kIsWeb)
+                GestureDetector(
+                  onTap: onNotifTap,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.notifications_active_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
